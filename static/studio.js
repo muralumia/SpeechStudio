@@ -12,15 +12,21 @@ const states = {
   interrupted: "Прервано",
 };
 const errors = {
+  invalid_name_or_extension: "Проверьте имя и формат файла.",
+  empty_file: "В файле нет данных.",
+  probe_unavailable: "Не найден FFprobe. Проверьте установку.",
+  ffmpeg_unavailable: "Не найден FFmpeg. Проверьте установку.",
+  extraction_failed: "Не удалось извлечь звук. Проверьте файл и выбранную дорожку.",
+  engine_failed: "Распознавание прервалось. Проверьте модель и повторите задачу.",
   invalid_media: "FFprobe не распознал содержимое файла.",
   audio_track_missing: "Выбранной аудиодорожки нет.",
   duration_limit: "Длительность превышает лимит.",
   duration_unknown: "Длительность не определена.",
   decoded_duration_limit: "Декодированный звук превышает лимит.",
-  model_changed: "Модель изменилась. Добавьте файл заново или верните прежнюю модель и повторите задачу.",
+  model_changed:
+    "Модель изменилась. Добавьте файл заново или верните прежнюю модель и повторите задачу.",
   engine_or_model_missing: "Проверьте путь к модели и whisper-cli.",
-  vulkan_unavailable:
-    "Использование Vulkan не подтверждено. Проверьте устройство и сборку.",
+  vulkan_unavailable: "Использование Vulkan не подтверждено. Проверьте устройство и сборку.",
   vulkan_failed: "Задача Vulkan завершилась ошибкой.",
   out_of_memory: "Движку не хватило памяти.",
   upload_limit: "Файл превышает лимит.",
@@ -30,61 +36,155 @@ const errors = {
   edit_conflict: "Текст уже изменён в другой вкладке. Откройте запись заново.",
   timeout: "Истекло время операции.",
 };
+const icons = {
+  filter: "M3 6h18M6 12h12M9 18h6",
+  volume: "M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q7 7 0 14",
+  wave: "M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4",
+  plus: "M5 12h14M12 5v14",
+  tune: "M3 6h6m4 0h8M3 12h12m4 0h2M3 18h2m4 0h12M9 4h4v4H9zM15 10h4v4h-4zM5 16h4v4H5z",
+  moon: "M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z",
+  sun: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6",
+  library: "M4 6h6l2 2h8a1 1 0 0 1 1 1v10H3V6zM6 3h6l2 2h5",
+  left: "m14 6-6 6 6 6",
+  right: "m10 6 6 6-6 6",
+  up: "m6 15 6-6 6 6",
+  down: "m6 9 6 6 6-6",
+  close: "M6 6l12 12M6 18 18 6",
+  shield: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 12l3 3 5-6",
+  upload: "M12 16V3M6 9l6-6 6 6M4 16v5h16v-5",
+  download: "M12 3v12M6 9l6 6 6-6M4 16v5h16v-5",
+  info: "M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 11v5m0-9v.5",
+  trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+  play: "M7 4v16l13-8Z",
+  pause: "M8 5v14m8-14v14",
+  video: "M4 5h16q1 0 1 1v12q0 1-1 1H4q-1 0-1-1V6q0-1 1-1M10 9l5 3-5 3Z",
+  save: "M4 3h12l5 5v13H3V3zM7 3v6h9V3M7 21v-8h10v8",
+  copy: "M8 8h12v13H8zM4 16V3h11",
+  undo: "m8 5-5 5 5 5M3 10h12a6 6 0 0 1 0 12",
+  clock: "M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0M12 6v6l4 2",
+};
+function icon(el, name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg"),
+    path = document.createElementNS(ns, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", icons[name]);
+  svg.append(path);
+  el.replaceChildren(svg);
+}
+document.querySelectorAll("[data-i]").forEach((el) => icon(el, el.dataset.i));
+function theme(dark) {
+  document.documentElement.classList.toggle("dark", dark);
+  icon($("theme"), dark ? "sun" : "moon");
+  $("theme").title = dark ? "Светлая тема" : "Тёмная тема";
+}
+let preferred = matchMedia("(prefers-color-scheme:dark)").matches;
+try {
+  preferred = JSON.parse(localStorage.getItem("studioDark")) ?? preferred;
+} catch {}
+theme(preferred);
+$("theme").onclick = () => {
+  const dark = !document.documentElement.classList.contains("dark");
+  theme(dark);
+  try {
+    localStorage.setItem("studioDark", JSON.stringify(dark));
+  } catch {}
+};
 let token = "",
   files = [],
   current = null,
   dirty = false,
-  offset = 0,
-  history = [],
-  refreshing = false;
+  saving = false,
+  editing = 0,
+  selection = 0;
+let offset = 0,
+  group = "all",
+  pages = 0,
+  rows = [],
+  lastList = "",
+  lastTarget = null;
 const terminal = new Set(["failed", "cancelled", "interrupted", "completed"]);
-const show = (id, msg) => {
-  $(id).textContent = msg;
+const category = (j) =>
+  j.state === "completed" ? "done" : terminal.has(j.state) ? "other" : "active";
+const show = (id, value) => {
+  $(id).textContent = value;
 };
-function button(label, fn) {
-  const el = document.createElement("button");
-  el.textContent = label;
-  el.onclick = () => safe(fn);
-  return el;
-}
-async function api(path, options = {}) {
-  const r = await fetch("/api/v1/" + path, {
-    ...options,
-    headers: { "X-Studio-Token": token, ...options.headers },
-  });
-  if (!r.ok) {
-    const obj = await r.json().catch(() => ({}));
-    throw Error(
-      errors[obj.detail] ||
-        "Запрос не выполнен (" +
-          r.status +
-          "). " +
-          (typeof obj.detail === "string" ? obj.detail : ""),
-    );
-  }
-  return r.json();
+let toast;
+function notify(msg) {
+  if ($("notice").textContent === msg) return;
+  clearTimeout(toast);
+  show("notice", msg);
+  toast = setTimeout(() => show("notice", ""), 4500);
 }
 async function safe(fn) {
   try {
-    show("notice", "");
     await fn();
   } catch (e) {
-    show("notice", e.message);
+    notify(e.message);
   }
+}
+async function api(path, options = {}) {
+  const response = await fetch("/api/v1/" + path, {
+    ...options,
+    headers: { "X-Studio-Token": token, ...options.headers },
+  });
+  if (!response.ok) {
+    const { detail } = await response.json().catch(() => ({}));
+    throw Error(
+      errors[detail] ||
+        (response.status === 403
+          ? "Обновите страницу для нового сеанса."
+          : "Запрос не выполнен (" +
+            response.status +
+            "). " +
+            (typeof detail === "string" ? detail : "")),
+    );
+  }
+  return response.json();
+}
+document
+  .querySelectorAll("[data-close]")
+  .forEach((el) => (el.onclick = () => el.closest("dialog").close()));
+function ask(title, explain, accept) {
+  const dialog = $("confirm");
+  show("question", title);
+  show("explain", explain);
+  show("accept", accept);
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => (dialog.onclose = () => resolve(dialog.returnValue === "yes")));
 }
 function choose(list) {
   files = Array.from(list);
-  show("chosen", files.map((x) => x.name).join(", "));
+  show("chosen", files.map((f) => f.name).join(", "));
   show("uploadstatus", "");
+  $("files").value = "";
   if (!$("add").open) $("add").showModal();
 }
 $("new").onclick = $("pick").onclick = () => choose([]);
-$("add").oncancel = event => { if ($("upload").disabled) event.preventDefault(); };
 $("files").onchange = (e) => choose(e.target.files);
-window.ondragover = (e) => e.preventDefault();
+$("add").oncancel = (e) => {
+  if ($("upload").disabled) e.preventDefault();
+};
+window.ondragover = (e) => {
+  e.preventDefault();
+  if (e.dataTransfer.types.includes("Files") && !document.querySelector("dialog[open]"))
+    $("dropOverlay").hidden = false;
+};
+window.ondragleave = (e) => {
+  if (!e.relatedTarget) $("dropOverlay").hidden = true;
+};
 window.ondrop = (e) => {
   e.preventDefault();
-  if (!$("upload").disabled) choose(e.dataTransfer.files);
+  $("dropOverlay").hidden = true;
+  if (
+    e.dataTransfer.files.length &&
+    !$("upload").disabled &&
+    !document.querySelector("#monitor[open],#confirm[open]")
+  )
+    choose(e.dataTransfer.files);
 };
 $("upload").onclick = async () => {
   const track = Number($("track").value);
@@ -92,269 +192,629 @@ $("upload").onclick = async () => {
     show("uploadstatus", "Выберите файл и дорожку от 1 до 64.");
     return;
   }
-  const controls = [$("upload"), $("files"), $("lang"), $("track"), $("new"), $("pick"), $("add").querySelector("form button")];
-  controls.forEach(control => { control.disabled = true; });
-  let accepted = 0;
+  const controls = $("add").querySelectorAll("button,input,select");
+  controls.forEach((el) => (el.disabled = true));
+  let accepted = 0,
+    duplicates = 0,
+    last;
   try {
     while (files.length) {
       const f = files[0];
       show("uploadstatus", "Загрузка · " + f.name);
-      const q = new URLSearchParams({
-        name: f.name,
-        lang: $("lang").value,
-        track: track - 1,
-      });
+      const q = new URLSearchParams({ name: f.name, lang: $("lang").value, track: track - 1 });
       const j = await api("jobs?" + q, {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: f,
       });
+      if (j.duplicate) duplicates++;
       accepted++;
+      last = j.id;
       files.shift();
       show("chosen", files.map((x) => x.name).join(", "));
-      if (!dirty) await selectJob(j.id, false);
     }
     $("add").close();
-    show("notice", "Принято файлов: " + accepted);
+    notify("Принято файлов · " + accepted + (duplicates ? " · Уже в истории · " + duplicates : ""));
+    clearFilters();
+    if (!dirty && !saving) await selectJob(last);
     await refresh();
   } catch (e) {
-    show("uploadstatus", e.message + " Уже принято: " + accepted);
+    const msg = e.message + " Уже принято файлов · " + accepted;
+    if ($("add").open) show("uploadstatus", msg);
+    else notify(msg);
   } finally {
-    $("files").value = "";
-    controls.forEach(control => { control.disabled = false; });
+    controls.forEach((el) => (el.disabled = false));
   }
 };
+const date = (t) =>
+  new Date(t * 1000).toLocaleString("ru", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+function clock(seconds) {
+  const n = Math.floor(seconds || 0);
+  const parts = [Math.floor(n / 60) % 60, n % 60].map((x) => String(x).padStart(2, "0"));
+  return (n >= 3600 ? Math.floor(n / 3600) + ":" : "") + parts.join(":");
+}
+function markSelected() {
+  for (const btn of $("jobs").children)
+    btn.setAttribute("aria-current", String(btn.dataset.id === current?.id));
+}
 function list() {
-  const host = $("jobs");
-  host.replaceChildren();
-  for (const j of history.filter((x) =>
-    x.name.toLowerCase().includes($("filter").value.toLowerCase()),
-  )) {
-    const el = button("", () => selectJob(j.id));
-    el.className = "jobrow" + (j.id === current?.id ? " current" : "");
-    const strong = document.createElement("strong"),
-      small = document.createElement("small");
-    strong.textContent = j.name;
-    small.textContent =
-      states[j.state] +
-      " · " +
-      new Date(j.created * 1000).toLocaleString("ru", {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    el.append(strong, small);
-    host.append(el);
+  const host = $("jobs"),
+    sig = JSON.stringify(rows);
+  if (sig === lastList) return;
+  lastList = sig;
+  const saved = host.scrollTop,
+    focus = document.activeElement?.dataset.id;
+  const fragment = document.createDocumentFragment();
+  for (const job of rows) {
+    const btn = document.createElement("button"),
+      i = document.createElement("i"),
+      body = document.createElement("span"),
+      title = document.createElement("strong"),
+      meta = document.createElement("small");
+    btn.className = "jobrow " + category(job);
+    btn.dataset.id = job.id;
+    btn.title = job.name;
+    btn.onclick = () => safe(() => selectJob(job.id));
+    const video = /\.(webm|mp4|mkv|mov|avi)$/i.test(job.name);
+    if (video) i.className = "video";
+    icon(i, video ? "video" : "wave");
+    body.className = "grow";
+    title.textContent = job.name;
+    meta.textContent = states[job.state] + " · " + date(job.created);
+    body.append(title, meta);
+    btn.append(i, body);
+    fragment.append(btn);
   }
-  show(
-    "count",
-    history.length ? String(offset + 1) + "–" + (offset + history.length) : "0",
-  );
-  $("prev").hidden = offset === 0;
-  $("next").hidden = history.length < 50;
+  host.replaceChildren(fragment);
+  markSelected();
+  host.scrollTop = saved;
+  if (focus)
+    Array.from(host.children)
+      .find((b) => b.dataset.id === focus)
+      ?.focus({ preventScroll: true });
 }
-$("filter").oninput = list;
-$("prev").onclick = () =>
-  safe(async () => {
+function clearFilters() {
+  offset = 0;
+  group = "all";
+  $("filter").value = "";
+  setGroup();
+}
+function setGroup() {
+  for (const chip of $("groups").children)
+    chip.setAttribute("aria-pressed", String(group === chip.dataset.group));
+}
+let debounce;
+$("filter").oninput = () => {
+  pages++;
+  offset = 0;
+  clearTimeout(debounce);
+  debounce = setTimeout(() => safe(() => refresh(true)), 170);
+};
+for (const chip of $("groups").children)
+  chip.onclick = () => {
+    group = chip.dataset.group;
+    setGroup();
+    offset = 0;
+    safe(() => refresh(true));
+  };
+$("reset").onclick = () => {
+  clearFilters();
+  safe(() => refresh(true));
+};
+$("prev").onclick = () => {
+  offset = Math.max(0, offset - 50);
+  safe(() => refresh(true));
+};
+$("next").onclick = () => {
+  offset += 50;
+  safe(() => refresh(true));
+};
+async function refresh(scroll = false) {
+  const seq = ++pages;
+  const q = $("filter").value.trim();
+  const incoming = await api("jobs?" + new URLSearchParams({ limit: 51, offset, q, group }));
+  if (seq !== pages) return;
+  if (!incoming.length && offset) {
     offset = Math.max(0, offset - 50);
-    await refresh();
-  });
-$("next").onclick = () =>
-  safe(async () => {
-    offset += 50;
-    await refresh();
-  });
-let selectionSeq = 0;
-async function selectJob(id, confirmLoss = true) {
-  if (dirty && confirmLoss && !confirm("Закрыть несохранённые правки?")) return;
-  const seq = ++selectionSeq;
-  const j = await api("jobs/" + id);
-  if (seq !== selectionSeq) return;
-  dirty = false;
-  current = j;
-  draw();
+    return refresh(true);
+  }
+  rows = incoming.slice(0, 50);
   list();
+  if (scroll) $("jobs").scrollTop = 0;
+  $("jobs").hidden = !!(rows.length === 0);
+  $("noRows").hidden = !!rows.length;
+  const filtered = !!q || group !== "all";
+  $("reset").hidden = !filtered;
+  show("noTitle", filtered ? "Ничего не найдено" : "История пуста");
+  show(
+    "noHint",
+    filtered ? "Попробуйте другое название или статус" : "Здесь появятся добавленные записи",
+  );
+  $("pager").hidden = offset === 0 && incoming.length <= 50;
+  $("prev").disabled = offset === 0;
+  $("next").disabled = incoming.length <= 50;
+  show("count", offset + 1 + "–" + (offset + rows.length));
+  const empty = !current && !filtered && !rows.length;
+  $("detail").classList.toggle("empty", empty);
+  document.querySelector("aside").classList.toggle("start", empty);
+  if (!current && rows.length && !filtered) await selectJob(rows[0].id, false);
+  else if (current && !terminal.has(current.state)) {
+    const id = current.id,
+      n = selection;
+    const fresh = await api("jobs/" + id);
+    if (current?.id === id && selection === n && !dirty && seq === pages) {
+      current = fresh;
+      draw();
+    }
+  }
 }
+function openDetail() {
+  document.body.classList.add("viewing");
+  $("name").focus({ preventScroll: true });
+}
+$("back").onclick = () => {
+  $("player").pause();
+  document.body.classList.remove("viewing");
+  ($("jobs").querySelector("[aria-current=true]") || $("filter")).focus();
+};
+async function selectJob(id, explicit = true) {
+  if (saving) return;
+  if (id === current?.id) {
+    if (explicit) openDetail();
+    return;
+  }
+  const seq = ++selection;
+  const edit = editing;
+  if (
+    dirty &&
+    !(await ask(
+      "Закрыть без сохранения?",
+      "Несохранённые правки текущей записи будут потеряны.",
+      "Закрыть",
+    ))
+  )
+    return;
+  const j = await api("jobs/" + id);
+  if (seq !== selection || edit !== editing || saving) return;
+  current = j;
+  dirty = false;
+  $("detail").classList.remove("empty");
+  document.querySelector("aside").classList.remove("start");
+  draw();
+  if (explicit) openDetail();
+  markSelected();
+}
+const audio = $("player");
+$("volume").onclick = () => $("sound").showModal();
+$("level").oninput = () => {
+  audio.volume = Number($("level").value) / 100;
+  show("volumeValue", $("level").value + "%");
+};
+function seekProgress() {
+  const slider = $("seek");
+  slider.style.setProperty("--position", (100 * Number(slider.value)) / Number(slider.max) + "%");
+  slider.setAttribute("aria-valuetext", clock(slider.value));
+}
+const fields = () => Array.from($("segments").querySelectorAll("textarea"));
+let matches = [],
+  cursor = -1,
+  active = null;
 function draw() {
-  const j = current;
+  const j = current,
+    r = j.result;
   $("blank").hidden = true;
   $("job").hidden = false;
+  $("editor").hidden = !r;
+  $("progressArea").hidden = !!r;
   show("name", j.name);
-  show(
-    "stage",
+  $("name").title = j.name;
+  const sec = j.started ? Math.max(0, Math.round((j.ended || Date.now() / 1000) - j.started)) : 0;
+  const eta =
+    j.state === "transcribing" && j.eta_seconds != null
+      ? " · осталось ≈ " + j.eta_seconds + " с"
+      : "";
+  const stage =
     states[j.state] +
-      (j.state === "transcribing" && j.progress !== null
-        ? " · " + j.progress + "%"
-        : ""),
-  );
-  const seconds = j.started
-    ? Math.max(0, Math.round((j.ended || Date.now() / 1000) - j.started))
-    : 0;
+    (j.state === "transcribing" && j.progress != null ? " · " + j.progress + "%" : "");
+  show("stage", stage);
+  $("stage").className = category(j);
   show(
     "timing",
-    j.started
-      ? seconds +
-          " с обработки" +
-          (j.state === "transcribing" && j.eta_seconds !== null
-            ? " · осталось ≈ " + j.eta_seconds + " с"
-            : "")
-      : "",
-  );
-  show(
-    "issue",
-    errors[j.error] ||
-      j.error ||
-      (j.state === "transcribing" && j.fallback_reason
-        ? "Переход на CPU · " + (errors[j.fallback_reason] || j.fallback_reason)
-        : ""),
-  );
-  const r = j.result;
-  show(
-    "info",
     r
       ? [
-          r.language,
+          r.language?.toUpperCase(),
           r.backend,
-          r.model,
-          "RTF " + r.rtf,
           r.fallback_reason
-            ? "Переход на CPU · " +
-              (errors[r.fallback_reason] || r.fallback_reason)
+            ? "Переход на CPU · " + (errors[r.fallback_reason] || r.fallback_reason)
             : "",
+          sec + " с обработки",
         ]
           .filter(Boolean)
           .join(" · ")
-      : "Дорожка " + (j.track + 1) + " · " + j.lang + " · Попытка " + j.attempt,
+      : j.started
+        ? sec + " с обработки" + eta
+        : "",
   );
-  $("actions").replaceChildren();
-  if (j.state !== "completed") {
-    const active = !terminal.has(j.state);
-    const el = button(
-      active ? (j.cancel ? "Отмена запрошена" : "Отменить") : "Повторить",
-      async () => {
-        await api("jobs/" + j.id + "/" + (active ? "cancel" : "retry"), {
-          method: "POST",
-        });
-        await selectJob(j.id, false);
-      },
+  $("remove").hidden = !terminal.has(j.state);
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  if (!r) {
+    const busy = !terminal.has(j.state);
+    const progress = document.querySelector("progress");
+    progress.hidden = !busy;
+    if (j.state === "transcribing" && j.progress != null) progress.value = j.progress;
+    else progress.removeAttribute("value");
+    icon($("symbol"), busy ? "wave" : "clock");
+    $("symbol").className = category(j);
+    show("stateTitle", stage);
+    show("info", "Дорожка " + (j.track + 1) + " · " + j.lang + " · Попытка " + j.attempt);
+    show(
+      "issue",
+      errors[j.error] ||
+        j.error ||
+        (j.fallback_reason
+          ? "Переход на CPU · " + (errors[j.fallback_reason] || j.fallback_reason)
+          : ""),
     );
-    el.disabled = active && Boolean(j.cancel);
-    $("actions").append(el);
+    const button = $("action");
+    button.disabled = busy && !!j.cancel;
+    button.textContent = busy ? (j.cancel ? "Отмена запрошена" : "Отменить") : "Повторить";
+    return;
   }
-  if (terminal.has(j.state)) {
-    $("actions").append(button("Удалить запись", async () => {
-      if (!confirm("Удалить исходный файл и текст этой записи?")) return;
-      await api("jobs/" + j.id, { method: "DELETE" });
-      if (current?.id === j.id) {
-        selectionSeq++;
-        dirty = false;
-        current = null;
-        $("player").removeAttribute("src");
-        $("player").load();
-        $("job").hidden = true;
-        $("blank").hidden = false;
+  $("playerBar").hidden = false;
+  $("playhint").hidden = true;
+  audio.src = "/api/v1/jobs/" + j.id + "/media";
+  audio.playbackRate = Number($("speed").value);
+  show("position", "00:00");
+  show("total", clock(j.duration));
+  $("seek").value = 0;
+  $("seek").max = j.duration || 1;
+  seekProgress();
+  playing(false);
+  active = null;
+  const frag = document.createDocumentFragment();
+  for (const [index, seg] of r.segments.entries()) {
+    const row = document.createElement("div"),
+      time = document.createElement("button"),
+      field = document.createElement("textarea");
+    row.className = "seg";
+    time.className = "tonal";
+    time.textContent = clock(seg.start_ms / 1000);
+    time.title = new Date(seg.start_ms).toISOString().slice(11, 23);
+    time.setAttribute("aria-label", "Воспроизвести с " + time.title);
+    time.onclick = () =>
+      safe(async () => {
+        audio.currentTime = seg.start_ms / 1000;
+        await audio.play();
+      });
+    field.dataset.index = index;
+    field.rows = 1;
+    field.maxLength = 16000;
+    field.value = seg.text;
+    field.setAttribute("aria-label", "Текст сегмента " + time.title);
+    row.append(time, field);
+    frag.append(row);
+  }
+  $("segments").replaceChildren(frag);
+  $("segments").scrollTop = 0;
+  if (!r.segments.length) show("segments", "Речь не обнаружена.");
+  $("only").setAttribute("aria-pressed", "false");
+  $("find").value = "";
+  $("editor").scrollTop = 0;
+  requestAnimationFrame(fitAll);
+  find();
+  syncEdits();
+}
+$("action").onclick = () =>
+  safe(async () => {
+    const job = current,
+      btn = $("action");
+    btn.disabled = true;
+    try {
+      await api("jobs/" + job.id + "/" + (terminal.has(job.state) ? "retry" : "cancel"), {
+        method: "POST",
+      });
+      const state = await api("jobs/" + job.id);
+      if (current?.id === job.id && !current.result) {
+        selection++;
+        current = state;
+        draw();
       }
       await refresh();
-    }));
+    } finally {
+      if (current === job) btn.disabled = false;
+    }
+  });
+$("remove").onclick = () =>
+  safe(async () => {
+    const job = current;
+    if (
+      saving ||
+      !(await ask(
+        "Удалить запись?",
+        job.name + " и её расшифровка будут удалены без возможности отмены.",
+        "Удалить",
+      ))
+    )
+      return;
+    await api("jobs/" + job.id, { method: "DELETE" });
+    if (current?.id === job.id) {
+      selection++;
+      current = null;
+      dirty = false;
+      document.body.classList.remove("viewing");
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+      $("segments").replaceChildren();
+      $("job").hidden = true;
+      $("blank").hidden = false;
+    }
+    notify("Запись удалена");
+    await refresh();
+  });
+function playing(on) {
+  icon($("play"), on ? "pause" : "play");
+  $("play").setAttribute("aria-label", on ? "Пауза" : "Слушать");
+}
+audio.onplay = () => playing(true);
+audio.onpause = () => playing(false);
+audio.onerror = () => {
+  if (!audio.getAttribute("src")) return;
+  $("playhint").hidden = false;
+  $("playerBar").hidden = true;
+};
+audio.onloadedmetadata = () => {
+  if (Number.isFinite(audio.duration)) {
+    $("seek").max = audio.duration;
+    show("total", clock(audio.duration));
   }
-  $("editor").hidden = !r;
-  if (!r) return;
-  const player = $("player");
-  player.src = "/api/v1/jobs/" + j.id + "/media";
-  $("playhint").hidden = true;
-  player.onerror = () => {
-    $("playhint").hidden = false;
-  };
-  $("segments").replaceChildren();
-  $("save").disabled = true;
-  for (const seg of r.segments) {
-    const row = document.createElement("div");
-    row.className = "seg";
-    const t = button(
-      new Date(seg.start_ms).toISOString().slice(11, 23),
-      async () => {
-        player.currentTime = seg.start_ms / 1000;
-        await player.play();
-      },
-    );
-    const field = document.createElement("textarea");
-    field.value = seg.text;
-    field.setAttribute("aria-label", "Текст сегмента " + t.textContent);
-    field.oninput = () => {
-      dirty = true;
-      $("save").disabled = false;
-      link();
-    };
-    row.append(t, field);
-    $("segments").append(row);
+  audio.playbackRate = Number($("speed").value);
+};
+$("play").onclick = () => safe(() => (audio.paused ? audio.play() : audio.pause()));
+$("speed").onchange = () => (audio.playbackRate = Number($("speed").value));
+$("seek").oninput = (e) => (audio.currentTime = Number(e.target.value));
+audio.ontimeupdate = () => {
+  if (!current?.result) return;
+  $("seek").value = audio.currentTime;
+  seekProgress();
+  show("position", clock(audio.currentTime));
+  const ms = audio.currentTime * 1000,
+    segments = current.result.segments;
+  let low = 0,
+    high = segments.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (segments[mid].start_ms <= ms) low = mid + 1;
+    else high = mid;
   }
-  if (!r.segments.length) show("segments", "Речь не обнаружена.");
-  $("find").value = "";
+  const row = low && segments[low - 1].end_ms > ms ? $("segments").children[low - 1] : null;
+  if (active !== row) {
+    active?.classList.remove("playing");
+    active = row;
+    active?.classList.add("playing");
+  }
+};
+function fit(el) {
+  if (!CSS.supports("field-sizing", "content") && el.offsetWidth) {
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }
+}
+function fitAll() {
+  if (!CSS.supports("field-sizing", "content")) fields().forEach(fit);
+}
+new ResizeObserver(fitAll).observe($("segments"));
+function updateMatch(select = false) {
+  $("segments").querySelector(".match")?.classList.remove("match");
+  const hit = matches[cursor];
+  show(
+    "hits",
+    $("find").value
+      ? matches.length
+        ? cursor + 1 + " / " + matches.length
+        : "Нет совпадений"
+      : "",
+  );
+  $("earlier").disabled = $("later").disabled = !hit;
+  if (!hit) return;
+  hit.el.parentNode.classList.add("match");
+  if (!select) return;
+  hit.el.parentNode.scrollIntoView({ block: "nearest" });
+  hit.el.setSelectionRange(hit.start, hit.end);
+}
+$("only").onclick = () => {
+  const button = $("only");
+  button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+  find();
+};
+function find(edited = false) {
+  const term = $("find").value;
+  matches = [];
+  if (term) {
+    const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+    for (const el of fields()) {
+      for (const m of el.value.matchAll(regex))
+        matches.push({ el, start: m.index, end: m.index + m[0].length });
+    }
+  }
+  $("only").hidden = !term;
+  const restrict = term && $("only").getAttribute("aria-pressed") === "true";
+  const matched = new Set(matches.map((m) => m.el));
+  // Keep the field being edited visible even if the last occurrence is removed.
+  for (const el of fields())
+    el.parentNode.hidden =
+      !!restrict && !matched.has(el) && !(edited && el === document.activeElement);
+  if (!edited) fitAll();
+  cursor = matches.length ? 0 : -1;
+  updateMatch(!edited);
+}
+function jump(step) {
+  if (!matches.length) return;
+  cursor = (cursor + step + matches.length) % matches.length;
+  updateMatch(true);
+  matches[cursor].el.focus({ preventScroll: true });
+}
+$("find").oninput = () => find();
+$("earlier").onclick = () => jump(-1);
+$("later").onclick = () => jump(1);
+$("find").onkeydown = (e) => {
+  if (e.key === "Enter" && matches.length) {
+    e.preventDefault();
+    if (e.shiftKey) jump(-1);
+    else jump(0);
+  }
+};
+function link() {
+  const fmt = $("format").value.toLowerCase();
+  $("times").disabled = ["srt", "vtt"].includes(fmt);
+  const a = $("export");
+  a.setAttribute("aria-disabled", String(dirty));
+  if (dirty) {
+    a.removeAttribute("href");
+    a.title = "Сохраните правки для экспорта";
+  } else if (current) {
+    a.href = "/api/v1/jobs/" + current.id + "/export/" + fmt + "?times=" + $("times").checked;
+    a.title = "Скачать " + fmt.toUpperCase();
+  }
+}
+const changes = new Set();
+function syncEdits(target = null) {
+  if (!target) changes.clear();
+  for (const el of target ? [target] : fields()) {
+    const changed = el.value !== current.result.segments[Number(el.dataset.index)].text;
+    el.parentNode.classList.toggle("changed", changed);
+    if (changed) changes.add(el);
+    else changes.delete(el);
+  }
+  dirty = changes.size > 0;
+  $("save").disabled = !dirty || saving;
+  $("undo").disabled = !dirty || saving;
+  $("remove").disabled = saving;
   link();
 }
-function link() {
-  if (!current) return;
-  const fmt = $("format").value.toLowerCase();
-  $("times").disabled = ["vtt", "srt"].includes(fmt);
-  if (dirty) {
-    $("export").removeAttribute("href");
-    $("export").title = "Сохраните правки для экспорта";
-  } else {
-    $("export").href =
-      "/api/v1/jobs/" +
-      current.id +
-      "/export/" +
-      fmt +
-      "?times=" +
-      $("times").checked;
-    $("export").title = "";
-  }
-}
-$("format").onchange = $("times").onchange = link;
+$("segments").oninput = (e) => {
+  editing++;
+  fit(e.target);
+  syncEdits(e.target);
+  if ($("find").value) find(true);
+};
+$("times").onchange = $("format").onchange = link;
 $("export").onclick = (e) => {
   if (dirty) {
     e.preventDefault();
-    show("notice", "Сохраните правки для экспорта.");
+    notify("Сохраните правки для экспорта");
   }
 };
-const fields = () =>
-  Array.from(document.querySelectorAll("#segments textarea"));
-$("find").oninput = () => {
-  for (const el of fields())
-    el.parentNode.hidden = !el.value
-      .toLowerCase()
-      .includes($("find").value.toLowerCase());
-};
+$("undo").onclick = () =>
+  safe(async () => {
+    if (
+      !(await ask("Сбросить правки?", "Текст вернётся к последней сохранённой версии.", "Сбросить"))
+    )
+      return;
+    fields().forEach((el, i) => (el.value = current.result.segments[i].text));
+    editing++;
+    fitAll();
+    syncEdits();
+    find();
+  });
 $("save").onclick = () =>
   safe(async () => {
-    const id = current.id,
+    if (!dirty || saving) return;
+    const job = current,
       texts = fields().map((el) => el.value);
-    const v = await api("jobs/" + id + "/transcript", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ revision: current.revision, texts }),
-    });
-    if (current.id !== id) return;
-    current.revision = v.revision;
-    dirty = fields().some((el, i) => el.value !== texts[i]);
-    $("save").disabled = !dirty;
-    link();
-    show("notice", "Правки сохранены");
+    saving = true;
+    syncEdits();
+    try {
+      const v = await api("jobs/" + job.id + "/transcript", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision: job.revision, texts }),
+      });
+      job.revision = v.revision;
+      job.result.segments.forEach((seg, i) => (seg.text = texts[i]));
+      notify("Правки сохранены");
+    } finally {
+      saving = false;
+      if (current === job) syncEdits();
+    }
   });
-$("copy").onclick = () =>
-  safe(async () => {
-    await navigator.clipboard.writeText(
-      fields()
-        .map((x) => x.value)
-        .join("\n"),
+$("copy").onclick = async () => {
+  const text = fields()
+    .map((el) => el.value)
+    .join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    notify("Текст скопирован");
+  } catch {
+    const dialog = $("manualCopy");
+    if (document.querySelector("dialog[open]")) return;
+    $("copyText").value = text;
+    dialog.showModal();
+    $("copyText").select();
+    dialog.onclose = () => ($("copyText").value = "");
+  }
+};
+document.onkeydown = (e) => {
+  if (document.querySelector("dialog[open]") || !current?.result || !$("editor").offsetWidth)
+    return;
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyS") {
+    e.preventDefault();
+    $("save").click();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.code === "KeyF") {
+    e.preventDefault();
+    $("find").focus();
+    $("find").select();
+  }
+  if (e.key === "F3" && matches.length) {
+    e.preventDefault();
+    jump(e.shiftKey ? -1 : 1);
+  }
+};
+function report(title, rows) {
+  show("sysTitle", title);
+  $("metrics").replaceChildren();
+  for (const [k, v] of rows) {
+    const dt = document.createElement("dt"),
+      dd = document.createElement("dd");
+    dt.textContent = k;
+    dd.textContent = v ?? "—";
+    $("metrics").append(dt, dd);
+  }
+  $("monitor").showModal();
+}
+$("details").onclick = () => {
+  const j = current,
+    r = j.result;
+  const rows = [
+    ["Имя файла", j.name],
+    ["Добавлено", date(j.created)],
+    ["Дорожка", j.track + 1],
+    ["Длительность", j.duration ? clock(j.duration) : "—"],
+    ["Язык", r?.language || j.lang],
+    ["Попытка", j.attempt],
+  ];
+  if (r)
+    rows.push(
+      ["Модель", r.model],
+      ["Использован", r.backend],
+      ["RTF", r.rtf],
+      ["Версия текста", j.revision],
     );
-    show("notice", "Текст скопирован");
-  });
+  report("О записи", rows);
+};
 $("system").onclick = () =>
   safe(async () => {
     const s = await api("system");
-    const rows = [
+    report("Система", [
+      ["SpeechStudio", "1.1.0"],
       ["Обработчик", s.worker ? "Работает" : "Остановлен"],
       ["Запрошенный режим", s.backend],
       ["Индекс Vulkan", s.gpu],
@@ -365,52 +825,26 @@ $("system").onclick = () =>
       ["Доступная RAM", s.ram_available_gib + " ГиБ"],
       ["Свободно на диске", s.free_gib + " ГиБ"],
       ["Хранение", s.retention_days + " дней"],
-    ];
-    $("metrics").replaceChildren();
-    for (const [k, v] of rows) {
-      const dt = document.createElement("dt"),
-        dd = document.createElement("dd");
-      dt.textContent = k;
-      dd.textContent = v;
-      $("metrics").append(dt, dd);
-    }
-    $("monitor").showModal();
+    ]);
   });
-async function refresh() {
-  if (refreshing) return;
-  refreshing = true;
-  try {
-    history = await api("jobs?limit=50&offset=" + offset);
-    list();
-    if (!current && history.length) {
-      await selectJob(history[0].id, false);
-    } else if (current && !terminal.has(current.state)) {
-      const id = current.id,
-        seq = selectionSeq,
-        j = await api("jobs/" + id);
-      if (seq === selectionSeq && current.id === id && !dirty) {
-        current = j;
-        draw();
-        list();
-      }
-    }
-  } finally {
-    refreshing = false;
-  }
-}
 window.onbeforeunload = (e) => {
   if (dirty) {
     e.preventDefault();
     e.returnValue = "";
   }
 };
-safe(async () => {
-  token = (await api("session")).token;
-  const sys = await api("system");
-  show(
-    "limits",
-    "До " + sys.upload_mib + " МиБ на файл. Файлы загружаются по очереди.",
-  );
-  await refresh();
-  setInterval(() => safe(refresh), 1800);
-});
+async function poll() {
+  try {
+    if (!token) {
+      token = (await api("session")).token;
+      const s = await api("system");
+      show("limits", "До " + s.upload_mib + " МиБ на файл. Файлы загружаются по очереди.");
+    }
+    await refresh();
+  } catch (e) {
+    notify(e.message);
+  } finally {
+    setTimeout(poll, 1800);
+  }
+}
+poll();
