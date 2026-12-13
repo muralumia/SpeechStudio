@@ -1,0 +1,248 @@
+import json
+import re
+import secrets
+import shutil
+import time
+from contextlib import asynccontextmanager
+from typing import Annotated, Literal
+
+import psutil
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StringConstraints
+
+from .config import ROOT, Language, settings
+from .export import MIME, export
+from .service import ingest, remove_finished
+from .store import Store
+
+
+class Edit(BaseModel):
+    revision: int = Field(ge=0)
+    texts: list[Annotated[str, StringConstraints(max_length=16000)]] = Field(max_length=24000)
+
+
+def create_app(s=None, port=8765, expected_worker=None):
+    s = s or settings()
+    token = secrets.token_urlsafe(32)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.db = Store(s)
+        try:
+            yield
+        finally:
+            app.state.db.close()
+
+    app = FastAPI(
+        title="Расшифровка",
+        version="1.0.0",
+        openapi_url="/api/v1/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+
+    def db():
+        return app.state.db
+
+    def row(id):
+        if not re.fullmatch("[a-f0-9]{32}", id):
+            raise HTTPException(404, "job_missing")
+        job = db().get(id)
+        if not job:
+            raise HTTPException(404, "job_missing")
+        return job
+
+    def status():
+        try:
+            beat = json.loads((s.data / "worker.json").read_text("utf-8"))
+            alive = 0 <= time.time() - beat["time"] < 8 and beat.get("instance") == expected_worker
+        except (OSError, ValueError, KeyError):
+            alive = False
+        return dict(
+            worker=alive,
+            whisper=bool(shutil.which(s.whisper)),
+            model=s.model.is_file(),
+            ffmpeg=bool(shutil.which("ffmpeg")),
+            ffprobe=bool(shutil.which("ffprobe")),
+        )
+
+    @app.middleware("http")
+    async def local_only(request, call_next):
+        if not request.client or request.client.host not in ("127.0.0.1", "::1"):
+            return Response(status_code=403)
+        host = request.headers.get("host", "")
+        if host not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return Response(status_code=403)
+        origin = request.headers.get("origin")
+        if (origin and origin != "http://" + host) or request.headers.get(
+            "sec-fetch-site"
+        ) == "cross-site":
+            return Response(status_code=403)
+        if request.method not in ("GET", "HEAD"):
+            if not secrets.compare_digest(
+                request.headers.get("x-studio-token", "").encode(), token.encode()
+            ):
+                return Response(status_code=403)
+            if request.method == "PUT":
+                raw = request.headers.get("content-length", "")
+                if not raw.isdecimal() or int(raw) > 2_097_152 or "transfer-encoding" in request.headers:
+                    return Response(status_code=413)
+        response = await call_next(request)
+        existing_csp = response.headers.get("Content-Security-Policy")
+        response.headers.update(
+            {
+                "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+                "Cache-Control": "no-store",
+                "Cross-Origin-Resource-Policy": "same-origin",
+            }
+        )
+        if existing_csp:
+            response.headers["Content-Security-Policy"] = existing_csp
+        return response
+
+    @app.get("/api/v1/session")
+    def session():
+        return {"token": token}
+
+    @app.get("/api/v1/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/api/v1/ready")
+    def ready():
+        checks = status()
+        return JSONResponse(checks, status_code=200 if all(checks.values()) else 503)
+
+    @app.get("/api/v1/system")
+    def system():
+        return {
+            **status(),
+            "backend": s.backend,
+            "gpu": s.gpu,
+            "model_name": s.model.name,
+            "threads": s.threads,
+            "parallel": s.parallel,
+            "cpu_fallback": s.cpu_fallback,
+            "upload_mib": s.upload_mib,
+            "retention_days": s.retention_days,
+            "free_gib": round(shutil.disk_usage(s.data).free / 2**30, 1),
+            "ram_available_gib": round(psutil.virtual_memory().available / 2**30, 1),
+        }
+
+    @app.get("/api/v1/jobs")
+    def jobs(offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200)):
+        return db().history(offset, limit)
+
+    @app.post(
+        "/api/v1/jobs",
+        status_code=202,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+                },
+            }
+        },
+    )
+    async def upload(
+        request: Request,
+        name: str = Query(max_length=200),
+        lang: Language = "auto",
+        track: int = Query(0, ge=0, le=63),
+    ):
+        if request.headers.get("content-type") != "application/octet-stream":
+            raise HTTPException(415, "binary_required")
+        return await ingest(db(), request, name, lang, track)
+
+    @app.get("/api/v1/jobs/{id}")
+    def detail(id: str):
+        job = row(id)
+        job.pop("fingerprint")
+        job["result"] = json.loads(job["result"]) if job["result"] else None
+        return job
+
+    @app.delete("/api/v1/jobs/{id}")
+    def delete(id: str):
+        row(id)
+        remove_finished(db(), id)
+        return {"deleted": True}
+
+    @app.post("/api/v1/jobs/{id}/cancel")
+    def cancel(id: str):
+        row(id)
+        if not db().cancel(id):
+            raise HTTPException(409, "state_conflict")
+        return {"accepted": True}
+
+    @app.post("/api/v1/jobs/{id}/retry")
+    def retry(id: str):
+        row(id)
+        if not db().retry(id):
+            raise HTTPException(409, "state_conflict")
+        return {"queued": True}
+
+    @app.put("/api/v1/jobs/{id}/transcript")
+    def edit(id: str, body: Edit):
+        job = row(id)
+        if job["state"] != "completed":
+            raise HTTPException(409, "state_conflict")
+        result = json.loads(job["result"])
+        if len(body.texts) != len(result["segments"]) or any(
+            re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", v) for v in body.texts
+        ):
+            raise HTTPException(422, "invalid_text")
+        for seg, v in zip(result["segments"], body.texts, strict=True):
+            seg["text"] = v
+        if not db().change(
+            "UPDATE jobs SET result=:r,revision=revision+1,updated=:now WHERE id=:id AND revision=:rev AND state='completed'",
+            id=id,
+            r=json.dumps(result, ensure_ascii=False),
+            now=time.time(),
+            rev=body.revision,
+        ):
+            raise HTTPException(409, "edit_conflict")
+        return {"revision": body.revision + 1}
+
+    @app.get("/api/v1/jobs/{id}/export/{fmt}")
+    def download(id: str, fmt: Literal["txt", "md", "srt", "vtt", "json", "docx"], times: bool = True):
+        job = row(id)
+        if job["state"] != "completed":
+            raise HTTPException(409, "state_conflict")
+        return Response(
+            export(json.loads(job["result"]), fmt, times),
+            media_type=MIME[fmt],
+            headers={"Content-Disposition": f'attachment; filename="transcript-{id[:8]}.{fmt}"'},
+        )
+
+    @app.get("/api/v1/jobs/{id}/media")
+    def media(id: str):
+        job = row(id)
+        if job["state"] != "completed":
+            raise HTTPException(409, "state_conflict")
+        ext = job["name"].rsplit(".", 1)[1].lower()
+        types = {
+            "mp4": "video/mp4",
+            "mov": "video/quicktime",
+            "webm": "video/webm",
+            "mp3": "audio/mpeg",
+            "wav": "audio/wav",
+            "flac": "audio/flac",
+            "ogg": "audio/ogg",
+            "m4a": "audio/mp4",
+            "avi": "video/x-msvideo",
+            "mkv": "video/x-matroska",
+        }
+        return FileResponse(
+            db().path(id),
+            media_type=types[ext],
+            headers={"Content-Security-Policy": "sandbox; default-src 'none'"},
+        )
+
+    app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="web")
+    return app

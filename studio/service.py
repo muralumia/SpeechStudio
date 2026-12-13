@@ -1,0 +1,133 @@
+import asyncio
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import time
+import uuid
+
+import portalocker
+from fastapi import HTTPException
+from sqlalchemy import text
+
+from .config import FORMATS
+
+
+def room(s, extra=0):
+    return shutil.disk_usage(s.data).free >= s.reserve_mib * 1048576 + extra
+
+
+async def ingest(db, request, name, lang, track):
+    s = db.s
+    if (
+        not re.fullmatch(r"[^/\\:\x00-\x1f\x7f]{1,200}", name)
+        or name.rsplit(".", 1)[-1].lower() not in FORMATS
+        or "." not in name
+    ):
+        raise HTTPException(422, "invalid_name_or_extension")
+    cap = s.upload_mib * 1048576
+    length = request.headers.get("content-length")
+    if length and (not length.isdecimal() or int(length) > cap):
+        raise HTTPException(413, "upload_limit")
+    id = uuid.uuid4().hex
+    part = db.files / (id + ".part")
+    final = db.path(id)
+    ready = False
+    try:
+        with db.lock("upload"):
+            try:
+                sha = hashlib.sha256()
+                size = 0
+                async with asyncio.timeout(600):
+                    with part.open("xb") as stream:
+                        async for chunk in request.stream():
+                            size += len(chunk)
+                            if size > cap:
+                                raise HTTPException(413, "upload_limit")
+                            if not room(s, len(chunk)):
+                                raise HTTPException(507, "disk_reserve")
+                            stream.write(chunk)
+                            sha.update(chunk)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                if not size:
+                    raise HTTPException(422, "empty_file")
+                identity = [
+                    sha.hexdigest(),
+                    lang,
+                    track,
+                    FORMATS[name.rsplit(".", 1)[1].lower()],
+                    str(s.model),
+                    s.backend,
+                    s.gpu,
+                    s.cpu_fallback,
+                ]
+                fingerprint = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                existing = db.one("SELECT id FROM jobs WHERE fingerprint=:fp", fp=fingerprint)
+                if existing:
+                    return {"id": existing["id"], "duplicate": True}
+                if db.one("SELECT count(*) AS n FROM jobs")["n"] >= s.max_jobs:
+                    raise HTTPException(429, "history_limit")
+                part.replace(final)
+                with db.engine.begin() as cx:
+                    cx.execute(
+                        text("""INSERT INTO jobs(id,fingerprint,name,lang,track,bytes,state,created,updated)
+                        VALUES(:id,:fp,:name,:lang,:track,:size,'queued',:now,:now)"""),
+                        dict(
+                            id=id,
+                            fp=fingerprint,
+                            name=name,
+                            lang=lang,
+                            track=track,
+                            size=size,
+                            now=time.time(),
+                        ),
+                    )
+                ready = True
+                return {"id": id, "duplicate": False}
+            finally:
+                part.unlink(missing_ok=True)
+                if not ready:
+                    final.unlink(missing_ok=True)
+    except portalocker.exceptions.LockException as exc:
+        raise HTTPException(429, "upload_busy") from exc
+    except TimeoutError as exc:
+        raise HTTPException(408, "upload_timeout") from exc
+
+
+def remove_finished(db, id):
+    try:
+        with db.lock("upload"):
+            count = db.change(
+                "DELETE FROM jobs WHERE id=:id AND state IN ('completed','failed','cancelled','interrupted')",
+                id=id,
+            )
+            if not count:
+                raise HTTPException(409, "state_conflict")
+            # A Windows player may hold the original open until its stream closes.
+            with contextlib.suppress(PermissionError):
+                db.path(id).unlink(missing_ok=True)
+    except portalocker.exceptions.LockException as exc:
+        raise HTTPException(429, "upload_busy") from exc
+
+
+def housekeeping(db):
+    # The upload lock covers the filesystem rename and insertion in SQLite.
+    try:
+        with db.lock("upload"):
+            cutoff = time.time() - 86400 * db.s.retention_days
+            db.change(
+                """DELETE FROM jobs WHERE ended<:cut AND state IN ('completed','failed','cancelled','interrupted')""",
+                cut=cutoff,
+            )
+            for path in db.files.iterdir():
+                if re.fullmatch(r"[0-9a-f]{32}\.part", path.name) or (
+                    re.fullmatch(r"[0-9a-f]{32}\.src", path.name)
+                    and not db.one("SELECT id FROM jobs WHERE id=:id", id=path.stem)
+                ):
+                    with contextlib.suppress(PermissionError):
+                        path.unlink(missing_ok=True)
+    except portalocker.exceptions.LockException:
+        pass

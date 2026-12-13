@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Расшифровка · Локальная студия</title>
+    <link rel="stylesheet" href="/studio.css" />
+    <script defer src="/studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="wave" aria-hidden="true">▂▅▇▄▆▃</span>Расшифровка
+      </div>
+      <button class="plain" id="system">Система</button>
+    </header>
+    <main>
+      <section class="title">
+        <div>
+          <p class="eyebrow">ЛОКАЛЬНАЯ СТУДИЯ</p>
+          <h1>Мои записи</h1>
+        </div>
+        <button class="primary" id="new">＋ Добавить файлы</button>
+      </section>
+      <div class="workspace">
+        <aside>
+          <div class="panelHead">
+            <h2>Очередь и история</h2>
+            <span id="count"></span>
+          </div>
+          <input
+            id="filter"
+            type="search"
+            placeholder="Найти запись"
+            aria-label="Найти запись"
+          />
+          <div id="jobs"></div>
+          <div class="pager">
+            <button id="prev" hidden>Назад</button
+            ><button id="next" hidden>Дальше</button>
+          </div>
+        </aside>
+        <section class="detail">
+          <div id="blank">
+            <span class="record" aria-hidden="true">≋</span>
+            <h2>Добавьте первую запись</h2>
+            <p>Перетащите сюда аудио или видео.</p>
+            <button id="pick">Выбрать файлы</button>
+          </div>
+          <div id="job" hidden>
+            <div class="panelHead">
+              <p class="eyebrow" id="stage"></p>
+              <span id="timing"></span>
+            </div>
+            <h2 id="name"></h2>
+            <p id="info"></p>
+            <p id="issue" class="error"></p>
+            <div id="actions"></div>
+            <div id="editor" hidden>
+              <audio id="player" controls preload="metadata"></audio>
+              <p id="playhint" hidden>
+                Браузер не воспроизводит этот контейнер. Текст и экспорт
+                доступны.
+              </p>
+              <div class="tools">
+                <label>Поиск в тексте<input id="find" type="search" /></label
+                ><label
+                  >Формат<select id="format">
+                    <option>TXT</option>
+                    <option>SRT</option>
+                    <option>VTT</option>
+                    <option>JSON</option>
+                    <option>MD</option>
+                    <option>DOCX</option>
+                  </select></label
+                ><label class="check"
+                  ><input id="times" type="checkbox" checked /> Таймкоды</label
+                ><a id="export" class="button" download>Скачать</a>
+              </div>
+              <div id="segments"></div>
+              <div class="foot">
+                <button id="save" class="primary" disabled>
+                  Сохранить правки</button
+                ><button id="copy">Копировать текст</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <p id="notice" role="status"></p>
+    </main>
+    <dialog id="add">
+      <form method="dialog" class="modalhead">
+        <h2>Добавить записи</h2>
+        <button aria-label="Закрыть">×</button>
+      </form>
+      <label class="drop"
+        >Выберите файлы или перетащите их сюда<input
+          type="file"
+          id="files"
+          multiple
+          accept=".mp4,.mkv,.avi,.mov,.webm,.mp3,.wav,.flac,.ogg,.m4a"
+      /></label>
+      <p id="chosen"></p>
+      <div class="tools">
+        <label
+          >Язык речи<select id="lang">
+            <option value="auto">Определить</option>
+            <option value="ru">Русский</option>
+            <option value="en">Английский</option>
+            <option value="uk">Украинский</option>
+            <option value="de">Немецкий</option>
+            <option value="fr">Французский</option>
+            <option value="es">Испанский</option>
+          </select></label
+        ><label
+          >Аудиодорожка (с 1)<input
+            type="number"
+            id="track"
+            min="1"
+            max="64"
+            value="1"
+        /></label>
+      </div>
+      <p class="muted" id="limits"></p>
+      <button class="primary" id="upload">В очередь</button>
+      <p role="status" id="uploadstatus"></p>
+    </dialog>
+    <dialog id="monitor">
+      <form method="dialog" class="modalhead">
+        <h2>Система</h2>
+        <button aria-label="Закрыть">×</button>
+      </form>
+      <dl id="metrics"></dl>
+    </dialog>
+  </body>
+</html>
