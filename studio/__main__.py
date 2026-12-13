@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 from pathlib import Path
@@ -152,37 +153,42 @@ def diagnostics(s):
 
 
 def backup(s, dest):
+    root = s.data.resolve()
+    database = root / "jobs.sqlite3"
     dest = dest.resolve()
-    if dest.is_relative_to(s.data) or dest.exists():
+    if dest.is_relative_to(root) or dest.exists():
         raise SystemExit("Choose a new backup directory outside data")
-    db = Store(s)
-    try:
-        with db.lock("service"), db.lock("worker"), db.lock("upload"):
-            dest.parent.mkdir(exist_ok=True, parents=True)
-            import tempfile
+    if not database.is_file() or database.is_symlink():
+        raise SystemExit("Missing or invalid source database")
 
-            with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-                snapshot = Path(tmp) / "snapshot"
-                snapshot.mkdir()
-                with (
-                    contextlib.closing(sqlite3.connect(s.data / "jobs.sqlite3")) as src,
-                    contextlib.closing(sqlite3.connect(snapshot / "jobs.sqlite3")) as target,
-                ):
-                    src.backup(target)
-                    if target.execute("PRAGMA integrity_check").fetchone() != ("ok",):
-                        raise RuntimeError("integrity_check")
-                    media = snapshot / "media"
-                    media.mkdir()
-                    for (id,) in target.execute("SELECT id FROM jobs"):
-                        if not re.fullmatch("[a-f0-9]{32}", id):
-                            raise ValueError("invalid_job_id_in_backup")
-                        source = db.path(id)
-                        if source.is_symlink() or not source.is_file():
-                            raise ValueError("missing_or_invalid_source_in_backup")
-                        shutil.copy2(source, media / source.name)
-                snapshot.rename(dest)
-    finally:
-        db.close()
+    # Store() runs Alembic. A snapshot must be possible before opening the
+    # existing database with any newer version of the application.
+    with contextlib.ExitStack() as locks:
+        for name in ("service", "worker", "upload", "schema"):
+            locks.enter_context(portalocker.Lock(root / (name + ".lock"), mode="a", timeout=0))
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            snapshot = Path(tmp) / "snapshot"
+            snapshot.mkdir()
+            # Read committed WAL pages as well. immutable=1 would skip the WAL.
+            uri = database.as_uri() + "?mode=ro"
+            with (
+                contextlib.closing(sqlite3.connect(uri, uri=True)) as src,
+                contextlib.closing(sqlite3.connect(snapshot / "jobs.sqlite3")) as target,
+            ):
+                src.backup(target)
+                if target.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise RuntimeError("integrity_check")
+                media = snapshot / "media"
+                media.mkdir()
+                for (id,) in target.execute("SELECT id FROM jobs"):
+                    if not re.fullmatch("[a-f0-9]{32}", id):
+                        raise ValueError("invalid_job_id_in_backup")
+                    source = root / "media" / (id + ".src")
+                    if source.is_symlink() or not source.is_file():
+                        raise ValueError("missing_or_invalid_source_in_backup")
+                    shutil.copy2(source, media / source.name)
+            snapshot.rename(dest)
 
 
 def main():

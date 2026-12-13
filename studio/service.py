@@ -119,7 +119,9 @@ def housekeeping(db):
         with db.lock("upload"):
             cutoff = time.time() - 86400 * db.s.retention_days
             db.change(
-                """DELETE FROM jobs WHERE ended<:cut AND state IN ('completed','failed','cancelled','interrupted')""",
+                """DELETE FROM jobs WHERE ended<:cut
+                   AND (revision=0 OR updated<:cut)
+                   AND state IN ('completed','failed','cancelled','interrupted')""",
                 cut=cutoff,
             )
             for path in db.files.iterdir():
