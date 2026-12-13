@@ -34,6 +34,7 @@ def seed(s, media):
         "Запишите три звука, которые вы замечаете прямо сейчас. Затем вернитесь к чтению.",
     ]
     segments = [dict(start_ms=i * 7000, end_ms=(i + 1) * 7000, text=t) for i, t in enumerate(texts)]
+    segments[4]["end_ms"] = 33500  # Quiet gap before the final cue.
     result = json.dumps(dict(language="ru", backend="CPU", model="test", rtf=1, segments=segments))
     names = [
         "Как работает внимание.wav",
@@ -64,6 +65,156 @@ def seed(s, media):
             )
     finally:
         db.close()
+
+
+def check_volume(page, shot):
+    volume, level, panel = map(page.locator, ("#volume", "#level", "#sound"))
+    expect(panel).to_be_hidden()
+    assert page.evaluate("matchMedia('(any-hover:hover)').matches")
+    volume.hover()
+    expect(volume).to_have_attribute("aria-expanded", "true")
+    expect(level).to_be_visible()
+    # Briefly stray outside the control, then cross the transparent bridge slowly.
+    box = volume.bounding_box()
+    page.mouse.move(box["x"] - 6, box["y"] + 10)
+    page.wait_for_timeout(180)
+    expect(volume).to_have_attribute("aria-expanded", "true")
+    page.mouse.move(box["x"] + 10, box["y"] + box["height"] + 2)
+    page.wait_for_timeout(520)
+    expect(volume).to_have_attribute("aria-expanded", "true")
+    level.hover()
+    shot("volume-open")
+    page.mouse.move(5, 5)
+    expect(panel).to_be_hidden()
+    # Click keeps it open after leaving and transfers keyboard focus.
+    volume.click()
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(550)
+    expect(level).to_be_focused()
+    level.press("Home")
+    level.press("ArrowRight")
+    expect(page.locator("#volumeValue")).to_have_text("1%")
+    assert page.locator("#player").evaluate("e=>e.volume") == 0.01
+    level.press("Escape")
+    expect(volume).to_be_focused()
+    expect(panel).to_be_hidden()
+    volume.press("Enter")
+    expect(level).to_be_focused()
+    level.press("End")
+    expect(page.locator("#volumeValue")).to_have_text("100%")
+    level.press("Tab")
+    expect(page.locator("#speed")).to_be_focused()
+    expect(panel).to_be_hidden()
+    volume.press("Space")
+    expect(level).to_be_focused()
+    volume.click()
+    expect(panel).to_be_hidden()
+    page.mouse.move(5, 5)
+    volume.hover()
+    level.click()
+    assert 0.45 <= page.locator("#player").evaluate("e=>e.volume") <= 0.55
+    page.mouse.down()
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(550)
+    expect(volume).to_have_attribute("aria-expanded", "true")
+    page.mouse.up()
+    expect(panel).to_be_hidden()
+    volume.click()
+    page.locator("#position").click()
+    expect(panel).to_be_hidden()
+
+
+def check_playback(page, shot):
+    loc = page.locator
+    audio = loc("#player")
+    slider = loc("#seek")
+    play = loc("#play")
+    rows = loc(".seg")
+
+    def active(index):
+        expect(loc('.seg[aria-current="time"]')).to_have_count(1)
+        expect(rows.nth(index)).to_have_class("seg playing")
+        expect(loc(".seg.playing")).to_have_count(1)
+
+    expect(audio).to_have_js_property("duration", 42)
+    slider.click()
+    assert abs(audio.evaluate("e=>e.currentTime") - 21) < 0.15
+    active(3)
+    slider.press("Home")
+    active(0)
+    # Test the half-open boundary with a paused seek in either direction.
+    for time_s, index in [(7, 1), (6.99, 0), (21, 3), (14, 2), (6.75, 0)]:
+        audio.evaluate("(a,t)=>{a.currentTime=t}", time_s)
+        active(index)
+    loc("#speed").select_option("2")
+    play.click()
+    expect(play).to_have_attribute("aria-label", "Пауза")
+    # Measure the audio position on the frame that first marks the next cue.
+    transition = page.evaluate("""async () => {
+      const player = document.getElementById('player');
+      for(let frame=0;frame<150;frame++){
+        await new Promise(requestAnimationFrame);
+        if(document.querySelectorAll('.seg')[1].classList.contains('playing'))
+          return player.currentTime;
+      }
+      return -1;
+    }""")
+    assert 7 <= transition < 7.35
+    active(1)
+    play.click()
+    expect(play).to_have_attribute("aria-label", "Слушать")
+    assert audio.evaluate("e=>e.paused")
+    active(1)
+    shot("playing")
+    loc(".seg button").nth(4).click()
+    active(4)
+    play.click()
+    audio.evaluate("e=>{e.currentTime=34}")
+    expect(loc(".seg.playing")).to_have_count(0)
+    audio.evaluate("e=>{e.currentTime=41.8}")
+    active(5)
+    play.click()
+    expect(audio).to_have_js_property("ended", True)
+    expect(loc(".seg.playing")).to_have_count(0)
+    page.emulate_media(reduced_motion="reduce")
+    slider.press("Home")
+    active(0)
+    loc("#volume").hover()
+    expect(loc("#level")).to_be_visible()
+    assert page.evaluate("""() => ['.volumePanel', '.seg.playing', '#play', '#new'].every(
+      sel => getComputedStyle(document.querySelector(sel)).transitionDuration==='0s')""")
+    assert page.evaluate("getComputedStyle(document.querySelector('#play svg')).animationName==='none'")
+    page.keyboard.press("Escape")
+    expect(loc("#sound")).to_be_hidden()
+    page.emulate_media(reduced_motion="no-preference")
+
+
+def check_touch(browser, url):
+    context = browser.new_context(has_touch=True, viewport={"width": 375, "height": 730})
+    try:
+        context.route(
+            "**/*", lambda r: r.continue_() if r.request.url.startswith(url + "/") else r.abort()
+        )
+        page = context.new_page()
+        page.set_default_timeout(5000)
+        page.goto(url)
+        assert page.evaluate("matchMedia('(hover:none)').matches")
+        page.locator(".jobrow").first.tap()
+        volume = page.locator("#volume")
+        volume.tap()
+        level = page.locator("#level")
+        expect(level).to_be_visible()
+        level.tap()
+        assert 0.45 <= page.locator("#player").evaluate("e=>e.volume") <= 0.55
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#position").tap()
+        expect(level).to_be_hidden()
+        volume.tap()
+        expect(level).to_be_visible()
+        volume.tap()
+        expect(level).to_be_hidden()
+    finally:
+        context.close()
 
 
 def test_studio_ui(tmp_path, media):
@@ -133,6 +284,9 @@ def test_studio_ui(tmp_path, media):
             page.reload()
             expect(loc("#name")).to_have_text("Как работает внимание.wav")
             shot("editor")
+            check_volume(page, shot)
+            check_playback(page, shot)
+            check_touch(browser, url)
             loc("#next").click()
             expect(loc("#count")).to_have_text("51–61")
             loc("#prev").click()
@@ -166,7 +320,7 @@ def test_studio_ui(tmp_path, media):
             page.keyboard.press("Escape")
             loc("#speed").select_option("1.5")
             loc(".seg button").nth(2).click()
-            page.wait_for_function("document.getElementById('player').currentTime >= 14")
+            expect(loc(".seg").nth(2)).to_have_attribute("aria-current", "time")
             expect(loc(".seg").nth(2)).to_have_class("seg playing")
             loc("#play").click()
             assert loc("#player").evaluate("e=>e.playbackRate") == 1.5

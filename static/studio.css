@@ -1162,3 +1162,211 @@ dd {
     height: 46px;
   }
 }
+
+/* Keep the slider anchored. The transparent padding belongs to the hit area. */
+#playerBar {
+  position: relative;
+  isolation: isolate;
+  z-index: 2;
+}
+#volumeControl {
+  position: relative;
+  flex: none;
+}
+#volume[aria-expanded="true"] {
+  background: var(--container);
+  color: var(--strong);
+  border-radius: 15px;
+}
+#sound {
+  position: absolute;
+  top: 100%;
+  right: -44px;
+  width: 242px;
+  padding-top: 6px;
+  visibility: visible;
+  pointer-events: auto;
+}
+#sound[inert] {
+  visibility: hidden;
+  pointer-events: none;
+}
+.volumePanel {
+  padding: 6px 16px;
+  gap: 12px;
+  background: var(--surface);
+  color: var(--primary);
+  border: 1px solid var(--line);
+  border-radius: 26px 12px 26px 26px;
+  box-shadow:
+    0 4px 9px #20114018,
+    0 12px 28px #2011401c;
+  transform-origin: 74% top;
+}
+#level {
+  flex: 1;
+  margin: 0;
+  height: 40px;
+  width: 100%;
+  touch-action: none;
+}
+#volumeValue {
+  min-width: 4ch;
+  text-align: right;
+  font-weight: 600;
+}
+@media (max-width: 500px) {
+  #volumeControl {
+    position: static;
+  }
+  #sound {
+    top: calc(100% - 8px);
+    right: 0;
+    width: min(242px, 100%);
+  }
+}
+@media (max-width: 365px) {
+  #sound {
+    top: calc(100% - 6px);
+  }
+}
+#play {
+  border-radius: 50% 50% 50% 25%;
+}
+#play.running {
+  border-radius: 15px;
+}
+#new,
+#pick {
+  border-radius: 24px 24px 10px 24px;
+}
+#save:not(:disabled) {
+  border-radius: 14px 24px 24px 14px;
+}
+#export {
+  border-radius: 12px 24px 24px 12px;
+}
+#groups [aria-pressed="true"] {
+  border-radius: 18px;
+}
+#play:active,
+#new:active,
+#pick:active,
+#export:active,
+#save:not(:disabled):active {
+  border-radius: 12px;
+}
+.seg.playing {
+  background: var(--container);
+  background: color-mix(in srgb, var(--container) 62%, var(--surface));
+}
+.seg.playing button {
+  border-radius: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --spring: cubic-bezier(0.24, 1.32, 0.35, 1);
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  }
+  #sound {
+    transition: visibility 0s;
+  }
+  #sound[inert] {
+    transition-delay: 145ms;
+  }
+  .volumePanel {
+    transition:
+      transform 280ms var(--spring),
+      opacity 140ms var(--ease-out);
+  }
+  #sound[inert] .volumePanel {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.86, 0.75);
+    transition:
+      transform 140ms ease-in,
+      opacity 120ms ease-out;
+  }
+  #play,
+  #volume,
+  #new,
+  #pick,
+  #save,
+  #export,
+  #groups button {
+    transition:
+      border-radius 320ms var(--spring),
+      transform 220ms var(--spring),
+      box-shadow 160ms,
+      background-color 160ms,
+      color 160ms;
+  }
+  #play:active,
+  #volume:active,
+  #new:active,
+  #pick:active,
+  #export:active,
+  #save:not(:disabled):active {
+    transform: scale(0.94);
+  }
+  #play svg {
+    animation: play-state 280ms var(--spring);
+  }
+  @keyframes play-state {
+    from {
+      transform: scale(0.72) rotate(-12deg);
+    }
+    to {
+      transform: none;
+    }
+  }
+  #new svg,
+  #pick svg,
+  #export svg {
+    transition: transform 290ms var(--spring);
+  }
+  @media (hover: hover) {
+    #new:hover,
+    #pick:hover,
+    #export:hover {
+      border-radius: 15px;
+    }
+    #new:hover svg {
+      transform: rotate(90deg);
+    }
+    #pick:hover svg {
+      transform: translateY(-3px);
+    }
+    #export:not([aria-disabled="true"]):hover svg {
+      transform: translateY(2px);
+    }
+    #play:not(.running):hover {
+      border-radius: 18px;
+      transform: scale(1.06);
+    }
+  }
+  .seg {
+    transition: background-color 150ms var(--ease-out);
+  }
+  .seg button {
+    transition:
+      border-radius 220ms var(--spring),
+      transform 200ms var(--spring);
+  }
+  .seg.playing button {
+    transform: scale(1.04);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:active,
+  a:active {
+    transform: none;
+  }
+}
+@media (forced-colors: active) {
+  .seg.playing {
+    outline: 2px solid Highlight;
+  }
+  .volumePanel {
+    border-color: ButtonText;
+  }
+}

@@ -156,14 +156,31 @@
                 value="0"
                 aria-label="Позиция воспроизведения"
               /><span id="total"></span>
-              <button
-                id="volume"
-                class="icon"
-                data-i="volume"
-                aria-label="Громкость"
-                title="Громкость"
-              ></button
-              ><select id="speed" aria-label="Скорость воспроизведения">
+              <div id="volumeControl">
+                <button
+                  id="volume"
+                  class="icon"
+                  data-i="volume"
+                  aria-label="Громкость"
+                  aria-controls="sound"
+                  aria-expanded="false"
+                ></button>
+                <div id="sound" inert>
+                  <div class="row volumePanel">
+                    <input
+                      id="level"
+                      type="range"
+                      value="100"
+                      min="0"
+                      max="100"
+                      aria-label="Громкость"
+                      aria-valuetext="100%"
+                    />
+                    <output for="level" id="volumeValue">100%</output>
+                  </div>
+                </div>
+              </div>
+              <select id="speed" aria-label="Скорость воспроизведения">
                 <option value=".75">0.75×</option>
                 <option value="1" selected>1×</option>
                 <option value="1.25">1.25×</option>
@@ -307,23 +324,6 @@
         <button value="cancel" autofocus>Отмена</button
         ><button value="yes" id="accept" class="filled"></button>
       </form>
-    </dialog>
-    <dialog id="sound" aria-labelledby="soundTitle">
-      <div class="row heading">
-        <h2 id="soundTitle">Громкость</h2>
-        <button class="icon" data-i="close" data-close aria-label="Закрыть"></button>
-      </div>
-      <div class="row">
-        <input
-          id="level"
-          class="grow"
-          type="range"
-          value="100"
-          min="0"
-          max="100"
-          aria-label="Громкость"
-        /><output for="level" id="volumeValue">100%</output>
-      </div>
     </dialog>
     <dialog id="manualCopy" aria-labelledby="copyTitle">
       <div class="row heading">

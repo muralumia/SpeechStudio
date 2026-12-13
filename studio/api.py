@@ -37,7 +37,7 @@ def create_app(s=None, port=8765, expected_worker=None):
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.1.0",
+        version="1.1.1",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,

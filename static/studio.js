@@ -38,6 +38,7 @@ const errors = {
 };
 const icons = {
   filter: "M3 6h18M6 12h12M9 18h6",
+  silent: "M3 9h4l5-5v16l-5-5H3ZM16 9l6 6m0-6-6 6",
   volume: "M3 9h4l5-5v16l-5-5H3ZM16 8q4 4 0 8M19 5q7 7 0 14",
   wave: "M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4",
   plus: "M5 12h14M12 5v14",
@@ -390,10 +391,81 @@ async function selectJob(id, explicit = true) {
   markSelected();
 }
 const audio = $("player");
-$("volume").onclick = () => $("sound").showModal();
-$("level").oninput = () => {
-  audio.volume = Number($("level").value) / 100;
-  show("volumeValue", $("level").value + "%");
+// The hover preview and the pinned control share one hit area, including the gap.
+const volumeControl = $("volumeControl");
+const volumeButton = $("volume");
+const level = $("level");
+let volumeTimer,
+  pinned = false,
+  dragging = false;
+function revealVolume(pin = false) {
+  clearTimeout(volumeTimer);
+  pinned ||= pin;
+  $("sound").inert = false;
+  volumeButton.setAttribute("aria-expanded", "true");
+}
+function hideVolume(restore = false) {
+  clearTimeout(volumeTimer);
+  pinned = dragging = false;
+  if (restore) volumeButton.focus({ preventScroll: true });
+  $("sound").inert = true;
+  volumeButton.setAttribute("aria-expanded", "false");
+}
+function leaveVolume() {
+  clearTimeout(volumeTimer);
+  if (!pinned && !dragging && !level.matches(":focus-visible")) {
+    volumeTimer = setTimeout(hideVolume, 450);
+  }
+}
+volumeControl.onpointerenter = (e) => {
+  if (e.pointerType === "mouse" && matchMedia("(any-hover: hover)").matches) revealVolume();
+};
+volumeControl.onpointerleave = leaveVolume;
+volumeButton.onclick = () => {
+  if (pinned) return hideVolume(true);
+  revealVolume(true);
+  level.focus({ preventScroll: true });
+};
+volumeButton.onkeydown = (e) => {
+  if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+    e.preventDefault();
+    revealVolume(true);
+    level.focus({ preventScroll: true });
+  }
+};
+level.onkeydown = () => revealVolume(true);
+level.onpointerdown = () => {
+  dragging = true;
+  revealVolume();
+};
+function finishDrag() {
+  if (!dragging) return;
+  dragging = false;
+  if (!volumeControl.matches(":hover")) leaveVolume();
+}
+document.addEventListener("pointerup", finishDrag);
+document.addEventListener("pointercancel", finishDrag);
+document.addEventListener("pointerdown", (e) => {
+  if (!volumeControl.contains(e.target)) hideVolume();
+});
+volumeControl.addEventListener("focusout", (e) => {
+  if (!volumeControl.contains(e.relatedTarget) && !dragging) hideVolume();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("sound").inert) {
+    e.preventDefault();
+    hideVolume(volumeControl.contains(document.activeElement));
+  }
+});
+level.oninput = () => {
+  audio.volume = Number(level.value) / 100;
+};
+audio.onvolumechange = () => {
+  const value = Math.round(audio.volume * 100);
+  level.value = value;
+  show("volumeValue", value + "%");
+  level.setAttribute("aria-valuetext", value + "%");
+  icon(volumeButton, value === 0 ? "silent" : "volume");
 };
 function seekProgress() {
   const slider = $("seek");
@@ -442,6 +514,8 @@ function draw() {
   );
   $("remove").hidden = !terminal.has(j.state);
   audio.pause();
+  stopTracking();
+  hideVolume();
   audio.removeAttribute("src");
   audio.load();
   if (!r) {
@@ -491,6 +565,7 @@ function draw() {
     time.onclick = () =>
       safe(async () => {
         audio.currentTime = seg.start_ms / 1000;
+        syncCue();
         await audio.play();
       });
     field.dataset.index = index;
@@ -550,6 +625,8 @@ $("remove").onclick = () =>
       dirty = false;
       document.body.classList.remove("viewing");
       audio.pause();
+      stopTracking();
+      hideVolume();
       audio.removeAttribute("src");
       audio.load();
       $("segments").replaceChildren();
@@ -560,13 +637,61 @@ $("remove").onclick = () =>
     await refresh();
   });
 function playing(on) {
+  $("play").classList.toggle("running", on);
   icon($("play"), on ? "pause" : "play");
   $("play").setAttribute("aria-label", on ? "Пауза" : "Слушать");
 }
-audio.onplay = () => playing(true);
-audio.onpause = () => playing(false);
+// Sample the media clock, including at non-default speeds. Only the colour
+// fades. The active cue itself changes immediately at [start_ms, end_ms).
+let cueFrame = 0;
+function syncCue() {
+  if (!current?.result) return;
+  const ms = audio.currentTime * 1000,
+    segments = current.result.segments;
+  let low = 0,
+    high = segments.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (segments[mid].start_ms <= ms) low = mid + 1;
+    else high = mid;
+  }
+  const row =
+    !audio.ended && low && segments[low - 1].end_ms > ms ? $("segments").children[low - 1] : null;
+  if (active === row) return;
+  active?.classList.remove("playing");
+  active?.removeAttribute("aria-current");
+  active = row;
+  active?.classList.add("playing");
+  active?.setAttribute("aria-current", "time");
+}
+function tickCue() {
+  syncCue();
+  if (!audio.paused && !audio.ended) cueFrame = requestAnimationFrame(tickCue);
+}
+function stopTracking() {
+  cancelAnimationFrame(cueFrame);
+  cueFrame = 0;
+}
+audio.onplay = () => {
+  playing(true);
+  stopTracking();
+  tickCue();
+};
+audio.onpause = () => {
+  playing(false);
+  stopTracking();
+  syncCue();
+};
+audio.onended = () => {
+  stopTracking();
+  syncCue();
+};
+audio.onseeking = syncCue;
+audio.onseeked = syncCue;
 audio.onerror = () => {
   if (!audio.getAttribute("src")) return;
+  stopTracking();
+  hideVolume();
   $("playhint").hidden = false;
   $("playerBar").hidden = true;
 };
@@ -579,27 +704,18 @@ audio.onloadedmetadata = () => {
 };
 $("play").onclick = () => safe(() => (audio.paused ? audio.play() : audio.pause()));
 $("speed").onchange = () => (audio.playbackRate = Number($("speed").value));
-$("seek").oninput = (e) => (audio.currentTime = Number(e.target.value));
+$("seek").oninput = (e) => {
+  audio.currentTime = Number(e.target.value);
+  seekProgress();
+  show("position", clock(audio.currentTime));
+  syncCue();
+};
 audio.ontimeupdate = () => {
   if (!current?.result) return;
   $("seek").value = audio.currentTime;
   seekProgress();
   show("position", clock(audio.currentTime));
-  const ms = audio.currentTime * 1000,
-    segments = current.result.segments;
-  let low = 0,
-    high = segments.length;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (segments[mid].start_ms <= ms) low = mid + 1;
-    else high = mid;
-  }
-  const row = low && segments[low - 1].end_ms > ms ? $("segments").children[low - 1] : null;
-  if (active !== row) {
-    active?.classList.remove("playing");
-    active = row;
-    active?.classList.add("playing");
-  }
+  syncCue();
 };
 function fit(el) {
   if (!CSS.supports("field-sizing", "content") && el.offsetWidth) {
@@ -814,7 +930,7 @@ $("system").onclick = () =>
   safe(async () => {
     const s = await api("system");
     report("Система", [
-      ["SpeechStudio", "1.1.0"],
+      ["SpeechStudio", "1.1.1"],
       ["Обработчик", s.worker ? "Работает" : "Остановлен"],
       ["Запрошенный режим", s.backend],
       ["Индекс Vulkan", s.gpu],
