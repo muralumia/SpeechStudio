@@ -143,6 +143,45 @@
             <button id="action" class="tonal"></button>
           </div>
           <div id="editor" hidden>
+            <p id="playhint" hidden>
+              Браузер не воспроизводит этот файл. Текст и экспорт доступны.
+            </p>
+            <div class="row tools">
+              <label class="search"
+                ><i data-i="search"></i
+                ><input
+                  id="find"
+                  type="search"
+                  aria-label="Поиск в тексте"
+                  placeholder="Поиск в тексте"
+                  maxlength="250"
+              /></label>
+              <span id="hits" role="status"></span>
+              <button
+                hidden
+                id="only"
+                data-i="filter"
+                class="icon"
+                aria-label="Только сегменты с совпадениями"
+                title="Только сегменты с совпадениями"
+                aria-pressed="false"
+              ></button>
+              <button
+                id="earlier"
+                class="icon"
+                data-i="up"
+                title="Предыдущее совпадение"
+                aria-label="Предыдущее совпадение"
+              ></button>
+              <button
+                id="later"
+                class="icon"
+                data-i="down"
+                title="Следующее совпадение"
+                aria-label="Следующее совпадение"
+              ></button>
+            </div>
+            <div id="segments" aria-label="Сегменты"></div>
             <div id="playerBar" class="row">
               <audio id="player" preload="metadata"></audio>
               <button class="filled icon" id="play" aria-label="Слушать" data-i="play"></button>
@@ -188,45 +227,6 @@
                 <option value="2">2×</option>
               </select>
             </div>
-            <p id="playhint" hidden>
-              Браузер не воспроизводит этот файл. Текст и экспорт доступны.
-            </p>
-            <div class="row tools">
-              <label class="search"
-                ><i data-i="search"></i
-                ><input
-                  id="find"
-                  type="search"
-                  aria-label="Поиск в тексте"
-                  placeholder="Поиск в тексте"
-                  maxlength="250"
-              /></label>
-              <span id="hits" role="status"></span>
-              <button
-                hidden
-                id="only"
-                data-i="filter"
-                class="icon"
-                aria-label="Только сегменты с совпадениями"
-                title="Только сегменты с совпадениями"
-                aria-pressed="false"
-              ></button>
-              <button
-                id="earlier"
-                class="icon"
-                data-i="up"
-                title="Предыдущее совпадение"
-                aria-label="Предыдущее совпадение"
-              ></button>
-              <button
-                id="later"
-                class="icon"
-                data-i="down"
-                title="Следующее совпадение"
-                aria-label="Следующее совпадение"
-              ></button>
-            </div>
-            <div id="segments" aria-label="Сегменты"></div>
             <div class="bar row">
               <button
                 id="save"

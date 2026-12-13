@@ -85,10 +85,32 @@ let preferred = matchMedia("(prefers-color-scheme:dark)").matches;
 try {
   preferred = JSON.parse(localStorage.getItem("studioDark")) ?? preferred;
 } catch {}
+// Only the decoration animates. Keep the live controls and media clock
+// available throughout, including rapid reversals of the theme switch.
+function bloom(dark) {
+  const root = document.documentElement;
+  root.classList.remove("bloom-in", "bloom-out");
+  if (!matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
+  if (!root.style.getPropertyValue("--petals")) {
+    const points = Array.from({ length: 256 }, (_, i) => {
+      const a = (i * Math.PI) / 128;
+      const radius = 44 + 5.5 * Math.cos(8 * a);
+      return [Math.cos(a), Math.sin(a)].map((v) => (50 + v * radius).toFixed(3) + "%").join(" ");
+    });
+    root.style.setProperty("--petals", `polygon(${points.join(",")})`);
+  }
+  root.classList.add(dark ? "bloom-in" : "bloom-out");
+}
+document.body.addEventListener("animationend", (event) => {
+  if (event.animationName === "bloom" || event.animationName === "fold") {
+    document.documentElement.classList.remove("bloom-in", "bloom-out");
+  }
+});
 theme(preferred);
 $("theme").onclick = () => {
   const dark = !document.documentElement.classList.contains("dark");
   theme(dark);
+  bloom(dark);
   try {
     localStorage.setItem("studioDark", JSON.stringify(dark));
   } catch {}
@@ -463,6 +485,7 @@ level.oninput = () => {
 audio.onvolumechange = () => {
   const value = Math.round(audio.volume * 100);
   level.value = value;
+  level.style.setProperty("--gain", value + "%");
   show("volumeValue", value + "%");
   level.setAttribute("aria-valuetext", value + "%");
   icon(volumeButton, value === 0 ? "silent" : "volume");

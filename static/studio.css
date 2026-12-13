@@ -537,12 +537,17 @@ input {
   accent-color: var(--primary);
 }
 #playerBar {
-  border-radius: 22px;
-  margin: 0 24px;
-  background: var(--low);
+  --deck: #2b2736;
+  --rail: #746d82;
+  --accent: #d8c5ff;
+  color-scheme: dark;
+  border-radius: 48px;
+  margin: 8px 24px 14px;
+  background: var(--deck);
+  flex: none;
   padding: 12px 16px;
   gap: 14px;
-  color: var(--muted);
+  color: #f5efff;
   font:
     500 13px/1.3 "Segoe UI",
     Arial,
@@ -561,7 +566,8 @@ input {
 }
 #speed {
   border: none;
-  background: var(--surface);
+  color: inherit;
+  background: #464052;
   height: 36px;
   border-radius: 18px;
   padding: 0 5px 0 10px;
@@ -815,7 +821,7 @@ dd {
     padding: 12px 14px;
   }
   #playerBar {
-    margin: 0 14px;
+    margin: 6px 14px 10px;
   }
   #segments {
     padding: 6px 10px;
@@ -1036,37 +1042,37 @@ dd {
   cursor: pointer;
 }
 #seek::-webkit-slider-runnable-track {
-  height: 10px;
+  height: 4px;
   border-radius: 12px;
   background: linear-gradient(
     to right,
-    var(--primary) var(--position, 0%),
-    var(--container) var(--position, 0%)
+    var(--accent) var(--position, 0%),
+    var(--rail) var(--position, 0%)
   );
 }
 #seek::-webkit-slider-thumb {
   appearance: none;
-  width: 5px;
-  height: 26px;
+  width: 6px;
+  height: 20px;
   margin-top: -8px;
   border-radius: 6px;
-  box-shadow: 0 0 0 3px var(--low);
-  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--deck);
+  background: var(--accent);
 }
 #seek::-moz-range-track {
-  height: 10px;
+  height: 4px;
   border-radius: 12px;
-  background: var(--container);
+  background: var(--rail);
 }
 #seek::-moz-range-progress {
-  height: 10px;
+  height: 4px;
   border-radius: 12px;
-  background: var(--primary);
+  background: var(--accent);
 }
 #seek::-moz-range-thumb {
-  height: 26px;
-  width: 5px;
-  background: var(--primary);
+  height: 20px;
+  width: 6px;
+  background: var(--accent);
   border: 0;
   border-radius: 6px;
 }
@@ -1095,7 +1101,8 @@ dd {
   }
   #seek {
     order: 5;
-    flex-basis: 100%;
+    flex-basis: calc(100% - 32px);
+    margin: 0 16px;
   }
 }
 @media (max-height: 580px) {
@@ -1173,17 +1180,24 @@ dd {
   position: relative;
   flex: none;
 }
+#playerBar :focus-visible {
+  outline-color: var(--accent);
+}
+#volume {
+  color: inherit;
+}
+#volume:hover,
 #volume[aria-expanded="true"] {
-  background: var(--container);
-  color: var(--strong);
+  background: #494157;
+  color: var(--accent);
   border-radius: 15px;
 }
 #sound {
   position: absolute;
-  top: 100%;
-  right: -44px;
-  width: 242px;
-  padding-top: 6px;
+  bottom: 100%;
+  right: -24px;
+  width: 198px;
+  padding-bottom: 5px;
   visibility: visible;
   pointer-events: auto;
 }
@@ -1194,14 +1208,14 @@ dd {
 .volumePanel {
   padding: 6px 16px;
   gap: 12px;
-  background: var(--surface);
-  color: var(--primary);
-  border: 1px solid var(--line);
-  border-radius: 26px 12px 26px 26px;
+  background: var(--deck);
+  color: var(--accent);
+  border: 1px solid var(--rail);
+  border-radius: 28px 28px 12px 28px;
   box-shadow:
     0 4px 9px #20114018,
     0 12px 28px #2011401c;
-  transform-origin: 74% top;
+  transform-origin: 78% bottom;
 }
 #level {
   flex: 1;
@@ -1209,6 +1223,50 @@ dd {
   height: 40px;
   width: 100%;
   touch-action: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+@media (forced-colors: none) {
+  #level {
+    appearance: none;
+    background: transparent;
+  }
+  #level::-webkit-slider-runnable-track {
+    background: linear-gradient(
+      to right,
+      var(--accent) var(--gain, 100%),
+      var(--rail) var(--gain, 100%)
+    );
+    height: 8px;
+    border-radius: 8px;
+  }
+  #level::-webkit-slider-thumb {
+    appearance: none;
+    height: 24px;
+    width: 5px;
+    margin-top: -8px;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--deck);
+    border-radius: 6px;
+  }
+  #level::-moz-range-track {
+    background: var(--rail);
+    height: 8px;
+    border-radius: 8px;
+  }
+  #level::-moz-range-progress {
+    height: 8px;
+    background: var(--accent);
+    border-radius: 8px;
+  }
+  #level::-moz-range-thumb {
+    background: var(--accent);
+    width: 5px;
+    height: 24px;
+    border: none;
+    box-shadow: 0 0 0 4px var(--deck);
+    border-radius: 6px;
+  }
 }
 #volumeValue {
   min-width: 4ch;
@@ -1220,21 +1278,41 @@ dd {
     position: static;
   }
   #sound {
-    top: calc(100% - 8px);
+    bottom: calc(100% - 8px);
     right: 0;
-    width: min(242px, 100%);
+    width: min(198px, 100%);
   }
 }
 @media (max-width: 365px) {
   #sound {
-    top: calc(100% - 6px);
+    bottom: calc(100% - 6px);
   }
 }
+/* Keep a stable hit target while the coloured shape turns. */
 #play {
-  border-radius: 50% 50% 50% 25%;
+  position: relative;
+  background: transparent;
+  color: var(--deck);
 }
-#play.running {
-  border-radius: 15px;
+#play::before {
+  content: "";
+  position: absolute;
+  width: 88%;
+  height: 88%;
+  background: var(--accent);
+  border-radius: 32%;
+  transform: rotate(45deg);
+}
+#play.running::before {
+  border-radius: 35% 50% 35% 50%;
+  transform: rotate(0);
+}
+#play svg {
+  position: relative;
+  fill: currentColor;
+  stroke-width: 2.6;
+  width: 17px;
+  height: 17px;
 }
 #new,
 #pick {
@@ -1281,7 +1359,7 @@ dd {
   }
   #sound[inert] .volumePanel {
     opacity: 0;
-    transform: translateY(-6px) scale(0.86, 0.75);
+    transform: translateY(6px) scale(0.86, 0.75);
     transition:
       transform 140ms ease-in,
       opacity 120ms ease-out;
@@ -1307,6 +1385,11 @@ dd {
   #export:active,
   #save:not(:disabled):active {
     transform: scale(0.94);
+  }
+  #play::before {
+    transition:
+      transform 360ms var(--spring),
+      border-radius 300ms var(--spring);
   }
   #play svg {
     animation: play-state 280ms var(--spring);
@@ -1368,5 +1451,66 @@ dd {
   }
   .volumePanel {
     border-color: ButtonText;
+  }
+}
+
+/* An independent, translucent shape leaves the whole editor interactive. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .bloom-in .seg,
+  .bloom-out .seg {
+    transition: none;
+  }
+  .bloom-in body::after,
+  .bloom-out body::after {
+    content: "";
+    pointer-events: none;
+    position: fixed;
+    inset: 50% auto auto 50%;
+    z-index: 20;
+    width: 100vmax;
+    height: 100vmax;
+    clip-path: var(--petals);
+    background: radial-gradient(closest-side, transparent 4%, #b29aff40 60%, #c5b6ff80);
+    animation: bloom 440ms cubic-bezier(0.32, 0, 0.28, 1) both;
+  }
+  .bloom-out body::after {
+    background: radial-gradient(closest-side, transparent 4%, #8265db2b 60%, #8265db61);
+    animation: fold 380ms cubic-bezier(0.32, 0, 0.28, 1) both;
+  }
+  @keyframes bloom {
+    0% {
+      transform: translate(-50%, -50%) scale(0) rotate(-12deg);
+      opacity: 0;
+    }
+    25%,
+    48% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate(-50%, -50%) scale(1.9) rotate(6deg);
+      opacity: 0;
+    }
+  }
+  @keyframes fold {
+    0% {
+      transform: translate(-50%, -50%) scale(1.9) rotate(6deg);
+      opacity: 0;
+    }
+    52%,
+    75% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate(-50%, -50%) scale(0) rotate(-12deg);
+      opacity: 0;
+    }
+  }
+}
+@media (forced-colors: active) {
+  #play {
+    color: ButtonText;
+  }
+  #play::before {
+    border: 1px solid ButtonText;
   }
 }

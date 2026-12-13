@@ -79,7 +79,7 @@ def check_volume(page, shot):
     page.mouse.move(box["x"] - 6, box["y"] + 10)
     page.wait_for_timeout(180)
     expect(volume).to_have_attribute("aria-expanded", "true")
-    page.mouse.move(box["x"] + 10, box["y"] + box["height"] + 2)
+    page.mouse.move(box["x"] + 10, box["y"] - 2)
     page.wait_for_timeout(520)
     expect(volume).to_have_attribute("aria-expanded", "true")
     level.hover()
@@ -137,6 +137,7 @@ def check_playback(page, shot):
         expect(loc(".seg.playing")).to_have_count(1)
 
     expect(audio).to_have_js_property("duration", 42)
+    before = loc(".seg textarea").evaluate_all("items=>items.map(i=>i.offsetTop)")
     slider.click()
     assert abs(audio.evaluate("e=>e.currentTime") - 21) < 0.15
     active(3)
@@ -165,6 +166,7 @@ def check_playback(page, shot):
     expect(play).to_have_attribute("aria-label", "Слушать")
     assert audio.evaluate("e=>e.paused")
     active(1)
+    assert loc(".seg textarea").evaluate_all("items=>items.map(i=>i.offsetTop)") == before
     shot("playing")
     loc(".seg button").nth(4).click()
     active(4)
@@ -186,7 +188,35 @@ def check_playback(page, shot):
     assert page.evaluate("getComputedStyle(document.querySelector('#play svg')).animationName==='none'")
     page.keyboard.press("Escape")
     expect(loc("#sound")).to_be_hidden()
+    for _ in range(2):
+        loc("#theme").click()
+        assert not page.evaluate(
+            "document.getAnimations().some(a => ['bloom','fold'].includes(a.animationName))"
+        )
     page.emulate_media(reduced_motion="no-preference")
+
+
+def check_theme(page, shot, dark):
+    expect(page.locator("#play")).to_be_visible()
+    # Pause the decoration and operate the actual player mid-transition.
+    page.locator("#theme").click()
+    assert page.locator("html").evaluate("el=>el.classList.contains('dark')") == dark
+    name = page.evaluate("""() => {
+        const motion = document.getAnimations().find(a => ["bloom","fold"].includes(a.animationName));
+        if (!motion) return null;
+        motion.pause();
+        motion.currentTime = motion.effect.getTiming().duration * (motion.animationName==="fold" ? .56 : .26);
+        return motion.animationName;
+    }""")
+    assert name == ("bloom" if dark else "fold")
+    shot("bloom-in" if dark else "bloom-out")
+    page.locator("#play").click()
+    expect(page.locator("#player")).to_have_js_property("paused", False)
+    page.locator("#play").click()
+    expect(page.locator("#player")).to_have_js_property("paused", True)
+    page.evaluate("""() => document.getAnimations()
+      .filter(a => ["bloom","fold"].includes(a.animationName)).forEach(a => a.finish())""")
+    expect(page.locator("html")).to_have_class("dark" if dark else "")
 
 
 def check_touch(browser, url):
@@ -348,7 +378,7 @@ def test_studio_ui(tmp_path, media):
             context.grant_permissions(["clipboard-write", "clipboard-read"], origin=url)
             loc("#copy").click()
             expect(loc("#notice")).to_have_text("Текст скопирован")
-            loc("#theme").click()
+            check_theme(page, shot, True)
             shot("dark")
             assert "Текст после обновления" in page.evaluate("navigator.clipboard.readText()")
             # Simulate a browser policy denying programmatic clipboard writes.
@@ -361,7 +391,7 @@ def test_studio_ui(tmp_path, media):
             page.keyboard.press("Escape")
             page.reload()
             expect(loc("html")).to_have_class("dark")
-            loc("#theme").click()
+            check_theme(page, shot, False)
             for width in [1024, 851, 768, 375, 320]:
                 page.set_viewport_size({"width": width, "height": 740})
                 if width <= 850:
