@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .adapters import Cancelled, Failure, Interrupted, WhisperCLI, extract, probe
 from .config import settings
-from .service import housekeeping, room
+from .service import housekeeping, model_digest, room
 from .store import Store
 
 
@@ -84,7 +84,26 @@ def process(db, job, stop, engine):
             advance("extracting", duration=duration)
             wav, seconds = extract(s, job, db.path(id), folder, index, check)
             advance("transcribing", duration=seconds)
+            # Legacy 1.0.0 rows have no recorded digest. Their results remain
+            # readable, but new uploads never reuse an unverified fingerprint.
+            fingerprint = job["fingerprint"]
+            expected = fingerprint.split(":")[1] if fingerprint.startswith("v2:") else None
+            try:
+                digest = model_digest(s.model)
+            except OSError as exc:
+                raise Failure("engine_or_model_missing") from exc
+            if expected not in (None, "missing", digest):
+                raise Failure("model_changed")
+            check()
             result = engine.transcribe(s, wav, folder, job["lang"], seconds, check, report)
+            check()
+            if digest != "missing":
+                try:
+                    if model_digest(s.model) != digest:
+                        raise Failure("model_changed")
+                except OSError as exc:
+                    raise Failure("model_changed") from exc
+                result["model_sha256"] = digest
             advance("postprocessing")
         check()
         advance("completed", result=result)

@@ -15,6 +15,14 @@ from sqlalchemy import text
 from .config import FORMATS
 
 
+def model_digest(path):
+    # Size and timestamps alone can survive replacement by another model.
+    if not path.is_file():
+        return "missing"
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def room(s, extra=0):
     return shutil.disk_usage(s.data).free >= s.reserve_mib * 1048576 + extra
 
@@ -54,6 +62,10 @@ async def ingest(db, request, name, lang, track):
                         os.fsync(stream.fileno())
                 if not size:
                     raise HTTPException(422, "empty_file")
+                try:
+                    model_sha = await asyncio.to_thread(model_digest, s.model)
+                except OSError as exc:
+                    raise HTTPException(503, "engine_or_model_missing") from exc
                 identity = [
                     sha.hexdigest(),
                     lang,
@@ -64,7 +76,8 @@ async def ingest(db, request, name, lang, track):
                     s.gpu,
                     s.cpu_fallback,
                 ]
-                fingerprint = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                fingerprint = f"v2:{model_sha}:{key}"
                 existing = db.one("SELECT id FROM jobs WHERE fingerprint=:fp", fp=fingerprint)
                 if existing:
                     return {"id": existing["id"], "duplicate": True}

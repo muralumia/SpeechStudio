@@ -118,3 +118,19 @@ def test_model_replaced_while_queued(client, media):
     assert db.get(ident)["error"] == "model_changed"
     assert db.get(ident)["result"] is None
     assert upload(c, media).json()["id"] != ident
+
+
+def test_model_replaced_during_inference(client, media):
+    c, db = client
+    db.s.model.write_bytes(b"before")
+    ident = upload(c, media).json()["id"]
+
+    class ReplacingAdapter(TestAdapter):
+        def transcribe(self, *args):
+            result = super().transcribe(*args)
+            db.s.model.write_bytes(b"after")
+            return result
+
+    process(db, db.claim(), threading.Event(), ReplacingAdapter())
+    assert db.get(ident)["error"] == "model_changed"
+    assert db.get(ident)["result"] is None

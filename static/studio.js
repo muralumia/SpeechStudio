@@ -17,6 +17,7 @@ const errors = {
   duration_limit: "Длительность превышает лимит.",
   duration_unknown: "Длительность не определена.",
   decoded_duration_limit: "Декодированный звук превышает лимит.",
+  model_changed: "Модель изменилась. Добавьте файл заново или верните прежнюю модель и повторите задачу.",
   engine_or_model_missing: "Проверьте путь к модели и whisper-cli.",
   vulkan_unavailable:
     "Использование Vulkan не подтверждено. Проверьте устройство и сборку.",
