@@ -33,7 +33,7 @@ def media(tmp_path):
 
 @pytest.fixture
 def client(tmp_path):
-    s = Settings(data=tmp_path / "data", reserve_mib=1, upload_mib=1)
+    s = Settings(data=tmp_path / "data", model=tmp_path / "test.bin", reserve_mib=1, upload_mib=1)
     app = create_app(s)
     with TestClient(app, base_url=BASE, client=("127.0.0.1", 50001)) as c:
         c.headers["X-Studio-Token"] = c.get("/api/v1/session").json()["token"]
