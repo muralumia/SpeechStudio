@@ -37,7 +37,7 @@ def create_app(s=None, port=8765, expected_worker=None):
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.0.1",
+        version="1.1.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -135,8 +135,13 @@ def create_app(s=None, port=8765, expected_worker=None):
         }
 
     @app.get("/api/v1/jobs")
-    def jobs(offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200)):
-        return db().history(offset, limit)
+    def jobs(
+        offset: int = Query(0, ge=0),
+        limit: int = Query(100, ge=1, le=200),
+        q: str = Query("", max_length=200),
+        group: Literal["all", "active", "done", "other"] = "all",
+    ):
+        return db().history(offset, limit, q, group)
 
     @app.post(
         "/api/v1/jobs",

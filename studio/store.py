@@ -4,7 +4,7 @@ import time
 import portalocker
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import URL, create_engine, text
+from sqlalchemy import URL, create_engine, event, text
 
 from .config import ROOT, TERMINAL
 
@@ -26,6 +26,12 @@ class Store:
         self.engine = create_engine(
             URL.create("sqlite", database=str(self.root / "jobs.sqlite3")), connect_args={"timeout": 15}
         )
+
+        # SQLite's built-in lower() is ASCII-only. Register on each pooled connection.
+        @event.listens_for(self.engine, "connect")
+        def casefold(connection, _record):
+            connection.create_function("studio_fold", 1, str.casefold, deterministic=True)
+
         cfg = Config()
         cfg.set_main_option("script_location", str(ROOT / "migrations").replace("%", "%%"))
         with self.lock("schema", 30), self.engine.begin() as cx:
@@ -50,15 +56,23 @@ class Store:
     def get(self, id):
         return self.one("SELECT * FROM jobs WHERE id=:id", id=id)
 
-    def history(self, offset=0, limit=100):
+    def history(self, offset=0, limit=100, q="", group="all"):
         with self.engine.connect() as cx:
             return [
                 dict(row)
                 for row in cx.execute(
                     text(
-                        "SELECT id,name,state,created,started,ended,duration,error,attempt,cancel FROM jobs ORDER BY created DESC,id LIMIT :n OFFSET :o"
+                        """SELECT id,name,state,created,started,ended,duration,error,attempt,cancel
+                           FROM jobs
+                           WHERE (:q='' OR instr(studio_fold(name),:q)>0)
+                             AND (:g='all'
+                               OR (:g='done' AND state='completed')
+                               OR (:g='active' AND state IN
+                                   ('queued','validating','extracting','transcribing','postprocessing'))
+                               OR (:g='other' AND state IN ('failed','interrupted','cancelled')))
+                           ORDER BY created DESC,id LIMIT :n OFFSET :o"""
                     ),
-                    {"n": limit, "o": offset},
+                    {"n": limit, "o": offset, "q": q.strip().casefold(), "g": group},
                 ).mappings()
             ]
 

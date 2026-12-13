@@ -407,3 +407,21 @@ def test_migration_failure_rolls_back_ddl(tmp_path, monkeypatch):
     db = Store(s)
     assert db.one("SELECT version_num FROM alembic_version")["version_num"] == "0002"
     db.close()
+
+
+def test_search_entire_history_before_pagination(client):
+    c, db = client
+    enqueue(db, 62)
+    oldest = db.history(61)[0]["id"]
+    db.change("UPDATE jobs SET name='Ёж 100%_1.WAV',state='completed' WHERE id=:id", id=oldest)
+    url = "/api/v1/jobs"
+    assert oldest not in {j["id"] for j in c.get(url, params={"limit": 50}).json()}
+    for term in ("ёж", "100%", "%_", "1.wav"):
+        hits = c.get(url, params={"q": term, "limit": 1, "group": "done"}).json()
+        assert [j["id"] for j in hits] == [oldest]
+        assert "result" not in hits[0]
+    assert c.get(url, params={"q": "_"}).json() == hits
+    assert c.get(url, params={"q": "Ёж", "group": "active"}).json() == []
+    assert len(c.get(url, params={"q": "SAMPLE", "offset": 50}).json()) == 11
+    assert c.get(url, params={"group": "unknown"}).status_code == 422
+    assert c.get(url, params={"q": "a" * 201}).status_code == 422
