@@ -67,7 +67,7 @@ def create_app(s=None, port=8765, expected_worker=None):
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.6.0",
+        version="1.7.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -159,7 +159,9 @@ def create_app(s=None, port=8765, expected_worker=None):
     @app.get("/api/v1/ready")
     def ready():
         checks = status()
-        return JSONResponse(checks, status_code=200 if all(checks.values()) else 503)
+        return JSONResponse(
+            checks, status_code=200 if all(checks.values()) else 503, headers={"X-SpeechStudio": "local"}
+        )
 
     @app.get("/api/v1/system")
     def system():

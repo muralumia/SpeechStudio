@@ -107,7 +107,13 @@ def stop_service(s):
 def diagnostics(s):
     def version(argv, limit=20):
         try:
-            cp = subprocess.run(argv, capture_output=True, timeout=20, check=False)
+            cp = subprocess.run(
+                argv,
+                capture_output=True,
+                timeout=20,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
             info = (cp.stdout + cp.stderr).decode("utf-8", "replace").splitlines()
             return {"exit": cp.returncode, "output": info[:limit]}
         except (OSError, subprocess.TimeoutExpired):
