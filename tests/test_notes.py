@@ -136,3 +136,93 @@ def test_exercises_are_quoted_not_solved(monkeypatch):
         None, None, "Формула. Задание: найти время для 180 км. Дальше тема.", None, None, 10
     )
     assert body.count("180") == 1 and "> Задание: найти время для 180 км." in body
+
+
+def test_edited_markdown_is_independent(ready):
+    c, db, id = ready
+    original = db.get(id)
+    notes.request_notes(db, id, 0, "9B")
+    notes.claim(db)
+    notes.finish(db, id, "completed", markdown="# Исходный")
+    path = f"/api/v1/jobs/{id}/notes"
+    edit = dict(markdown="# Исправлено", saved_at=c.get(path).json()["saved_at"])
+    assert c.put(path, json=edit).is_success
+    assert c.put(path, json=edit).status_code == 409
+    assert c.get(path + ".md").text == edit["markdown"]
+    assert db.get(id) == original
+
+
+def test_note_dialog(tmp_path, media, monkeypatch):
+    import os
+    import socket
+    import sys
+    import uvicorn
+    from playwright.sync_api import sync_playwright, expect
+    from studio.api import create_app
+    from studio import lesson
+    from studio.config import Settings
+    from studio.worker import serve
+    from test_ui import seed
+
+    path = os.environ.get("STUDIO_CHROMIUM")
+    if not path:
+        pytest.skip("Set STUDIO_CHROMIUM")
+    s = Settings(
+        data=tmp_path / "data",
+        llama=sys.executable,
+        note_models={"9B": tmp_path / "fixture.gguf"},
+        backend="cpu",
+    )
+    s.note_models["9B"].touch()
+    seed(s, media)
+    monkeypatch.setattr(
+        lesson, "infer", lambda *a: "Внимание\n### Определение\n- **Внимание** и звуки.\n[КОНЕЦ]"
+    )
+    stop = threading.Event()
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+        app = create_app(s, port)
+        server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]})
+        worker = threading.Thread(target=serve, args=(s, stop))
+        thread.start()
+        worker.start()
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(executable_path=path)
+                page = browser.new_page()
+                base = f"http://127.0.0.1:{port}"
+                page.route(
+                    "**/*",
+                    lambda r: r.continue_() if r.request.url.startswith(base + "/") else r.abort(),
+                )
+                page.goto(base)
+                loc = page.locator
+                loc("#notes").click()
+                loc("#noteModel").select_option("4B")
+                expect(loc("#makeNote")).to_be_disabled()
+                loc("#noteModel").select_option("9B")
+                loc("#makeNote").click()
+                expect(loc("#noteText")).to_contain_text("Внимание", timeout=15000)
+                if shots := os.getenv("STUDIO_TEST_SHOTS"):
+                    page.screenshot(path=shots + "/notes.png")
+                loc("#editNote").click()
+                loc("#noteDraft").fill("# Тема\n\n**Правка** <b>пример</b>")
+                loc("#saveNote").click()
+                expect(loc("#noteText")).to_contain_text("Правка")
+                expect(loc("#noteText b")).to_have_count(0)
+                with page.expect_download() as dl:
+                    loc("#getNote").click()
+                assert "**Правка**" in dl.value.path().read_text("utf-8")
+                page.reload()
+                loc("#notes").click()
+                expect(loc("#noteText")).to_contain_text("Правка")
+                page.set_viewport_size({"width": 320, "height": 660})
+                assert loc("#noteDialog").evaluate("el=>el.scrollWidth<=el.clientWidth")
+                browser.close()
+        finally:
+            stop.set()
+            server.should_exit = True
+            thread.join(20)
+            worker.join(20)
+            assert not worker.is_alive() and not thread.is_alive()

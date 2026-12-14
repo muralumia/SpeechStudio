@@ -127,6 +127,23 @@
                 <span id="stage" role="status"></span><span id="timing"></span>
               </div>
             </div>
+            <button hidden id="notes" class="tonal" title="Конспект" aria-label="Конспект">
+              <svg
+                viewBox="0 0 24 24"
+                width="21"
+                height="21"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M5 3h12a2 2 0 0 1 2 2v16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 16a2 2 0 0 1 2-2h14M8 8h7m-7 4h4"
+                /></svg
+              ><span>Конспект</span>
+            </button>
             <button
               id="details"
               class="icon"
@@ -279,6 +296,36 @@
     </main>
     <div id="notice" role="status"></div>
     <div id="dropOverlay" hidden>Перетащите файлы сюда</div>
+    <dialog id="noteDialog" aria-labelledby="noteHeading">
+      <div class="row heading">
+        <h2 id="noteHeading">Конспект</h2>
+        <button id="noteClose" class="icon" data-i="close" aria-label="Закрыть"></button>
+      </div>
+      <p id="noteSource"></p>
+      <div class="row noteControls" id="noteOptions">
+        <label for="noteModel">Локальная модель</label>
+        <select id="noteModel">
+          <option value="9B">Qwen3.5 · 9B</option>
+          <option value="4B">Qwen3.5 · 4B</option>
+        </select>
+        <button class="filled" id="makeNote" disabled>Создать конспект</button>
+        <button class="tonal" id="stopNote" hidden>Отменить</button>
+      </div>
+      <p id="noteStatus" role="status"></p>
+      <progress hidden id="noteProgress" aria-label="Готовые части"></progress>
+      <p id="noteError" role="alert"></p>
+      <section id="noteResult" hidden>
+        <div class="row noteControls">
+          <strong id="noteVersion"></strong>
+          <button id="editNote">Изменить Markdown</button>
+          <button id="discardNote" hidden>Отменить правки</button>
+          <button id="saveNote" class="filled" hidden>Сохранить</button>
+          <a class="tonal" id="getNote" download><i data-i="download"></i>Скачать .md</a>
+        </div>
+        <article id="noteText" tabindex="0" aria-label="Текст конспекта"></article>
+        <textarea id="noteDraft" hidden aria-label="Markdown конспекта"></textarea>
+      </section>
+    </dialog>
     <dialog id="videoDialog" aria-labelledby="videoTitle">
       <div class="row heading">
         <h2 id="videoTitle">YouTube</h2>

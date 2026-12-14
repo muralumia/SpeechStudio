@@ -1677,3 +1677,113 @@ dd {
     padding-inline: 10px;
   }
 }
+#notes {
+  flex: none;
+  gap: 7px;
+}
+#noteDialog {
+  width: min(780px, calc(100% - 24px));
+}
+#noteDialog .heading {
+  margin-bottom: 4px;
+}
+#noteSource {
+  margin: 0 0 18px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.noteControls {
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+.noteControls label {
+  font-weight: 500;
+}
+#noteStatus,
+#noteError {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+#noteError {
+  color: var(--danger);
+}
+#noteError:empty {
+  display: none;
+}
+#noteResult {
+  margin-top: 20px;
+}
+#noteVersion {
+  font-size: 14px;
+  color: var(--primary);
+}
+#noteText,
+#noteDraft {
+  margin-top: 12px;
+  background: var(--low);
+  padding: 20px;
+  border-radius: 20px;
+  max-height: 47dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  user-select: text;
+}
+#noteDraft {
+  display: block;
+  width: 100%;
+  height: 44dvh;
+  color: var(--ink);
+  border: 1px solid var(--primary);
+  font: 14px/1.6 monospace;
+}
+#noteText p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+#noteText h3 {
+  color: var(--primary);
+  margin: 20px 0 6px;
+}
+#noteText h4,
+#noteText h5 {
+  font-size: 16px;
+  margin: 16px 0 4px;
+}
+#noteText blockquote {
+  border-left: 3px solid var(--primary);
+  color: var(--muted);
+  margin: 8px 0;
+  padding-left: 12px;
+}
+#noteText pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+@media (max-width: 1050px) {
+  #notes {
+    min-width: 38px;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+  }
+  #notes span {
+    display: none;
+  }
+}
+@media (max-width: 580px) {
+  #noteDialog {
+    padding: 16px;
+  }
+  #noteText {
+    padding: 12px;
+    max-height: 42dvh;
+  }
+  #makeNote,
+  #stopNote {
+    width: 100%;
+  }
+}

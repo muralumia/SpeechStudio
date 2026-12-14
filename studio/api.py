@@ -34,6 +34,11 @@ class LinkRequest(BaseModel, extra="forbid"):
     permitted: Literal[True]
 
 
+class NoteEdit(BaseModel, extra="forbid"):
+    saved_at: float = Field(gt=0, allow_inf_nan=False)
+    markdown: str = Field(min_length=1, max_length=1000000)
+
+
 class Edit(BaseModel):
     revision: int = Field(ge=0)
     texts: list[Annotated[str, StringConstraints(max_length=16000)]] = Field(max_length=24000)
@@ -322,6 +327,24 @@ def create_app(s=None, port=8765, expected_worker=None):
         row(id)
         notes.cancel_notes(db(), id)
         return {"accepted": True}
+
+    @app.put("/api/v1/jobs/{id}/notes")
+    def edit_note(id: str, body: NoteEdit):
+        row(id)
+        if not body.markdown.strip() or re.search(
+            r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", body.markdown
+        ):
+            raise HTTPException(422, "invalid_text")
+        if not db().change(
+            """UPDATE notes SET markdown=:md,saved_at=:now WHERE id=:id
+            AND saved_at=:was AND state NOT IN ('queued','generating')""",
+            id=id,
+            md=body.markdown,
+            now=time.time(),
+            was=body.saved_at,
+        ):
+            raise HTTPException(409, "notes_conflict")
+        return {"saved": True}
 
     @app.get("/api/v1/jobs/{id}/notes.md")
     def download_note(id: str):

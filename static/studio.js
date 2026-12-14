@@ -12,6 +12,18 @@ const states = {
   interrupted: "Прервано",
 };
 const errors = {
+  notes_conflict:
+    "Запись изменилась или задание уже запущено. Скопируйте правки и обновите страницу.",
+  notes_missing: "Установите llama.cpp и выбранную модель через InstallNotes.ps1.",
+  notes_gpu:
+    "Не подтверждена загрузка модели на выбранный Vulkan GPU. Проверьте драйвер и номер GPU.",
+  notes_changed: "Расшифровка изменилась. Создайте конспект заново.",
+  notes_oom: "Недостаточно памяти. Освободите видеопамять или выберите 4B.",
+  notes_engine: "Ошибка llama.cpp. Проверьте модель и установку движка.",
+  notes_invalid: "Модель вернула некорректный ответ. Попробуйте другую модель.",
+  notes_limit: "Запись требует более 512 частей. Разделите её перед обработкой.",
+  notes_empty: "Нет текста для конспекта.",
+  notes_incomplete: "Модель не завершила раздел. Попробуйте другую модель.",
   youtube_audio: "Не удалось получить подходящий звук. Проверьте доступность аудиодорожки.",
   link_busy: "Сейчас загружается другая ссылка. Дождитесь завершения или отмените загрузку.",
   link_missing: "Это задание уже недоступно. Откройте историю.",
@@ -777,6 +789,7 @@ function draw() {
   $("blank").hidden = true;
   $("job").hidden = false;
   $("editor").hidden = !r;
+  $("notes").hidden = !r;
   $("progressArea").hidden = !!r;
   show("name", j.name);
   $("name").title = j.name;
@@ -1261,3 +1274,197 @@ async function poll() {
   }
 }
 poll();
+
+// Render text blocks only. Never fetch generated links or execute generated HTML.
+function readNote(markdown) {
+  const target = $("noteText");
+  target.replaceChildren();
+  let fence = false;
+  for (const line of markdown.split("\n")) {
+    if (line.startsWith("```")) {
+      fence = !fence;
+      continue;
+    }
+    const h = !fence && line.match(/^(#{1,5})\s+/);
+    if (h && line === "# Конспект") continue;
+    const tag =
+      fence || line.startsWith("|")
+        ? "pre"
+        : h
+          ? "h" + Math.min(5, h[1].length + 1)
+          : line.startsWith("> ")
+            ? "blockquote"
+            : "p";
+    const node = document.createElement(tag);
+    if (tag === "pre") node.textContent = line + "\n";
+    else {
+      const body = line.replace(/^#{1,5}\s+|^> /, "").replace(/^[-*] /, "• ");
+      body.split(/(\*\*[^*]+\*\*)/).forEach((value, i) => {
+        if (i % 2) {
+          const b = document.createElement("strong");
+          b.textContent = value.slice(2, -2);
+          node.append(b);
+        } else node.append(value);
+      });
+    }
+    target.append(node);
+  }
+  target.scrollTop = 0;
+}
+let noteSeq = 0,
+  noteTimer,
+  noteInfo,
+  availableModels = [];
+function modelHint() {
+  const ready = availableModels.includes($("noteModel").value);
+  $("makeNote").disabled = !ready || dirty || saving;
+  show(
+    "noteError",
+    dirty || saving
+      ? "Сначала сохраните изменения расшифровки."
+      : ready
+        ? ""
+        : errors.notes_missing,
+  );
+}
+$("noteModel").onchange = modelHint;
+function editingNote(edit) {
+  $("noteOptions").hidden =
+    $("noteText").hidden =
+    $("editNote").hidden =
+    $("getNote").hidden =
+      edit;
+  $("discardNote").hidden = $("saveNote").hidden = $("noteDraft").hidden = !edit;
+  $("noteDraft").value = edit ? noteInfo.markdown : "";
+  if (edit) $("noteDraft").focus();
+}
+async function fetchNote(action = "", first = false) {
+  const seq = ++noteSeq,
+    job = current,
+    base = "jobs/" + job.id + "/notes";
+  clearTimeout(noteTimer);
+  if (action || first)
+    $("stopNote").disabled = $("makeNote").disabled = $("editNote").disabled = true;
+  try {
+    if (action) await api(base + action, { method: "POST" });
+    const info = await api(base);
+    if (seq !== noteSeq || job !== current || !$("noteDialog").open) return;
+    availableModels = info.available;
+    const active = info.state === "queued" || info.state === "generating";
+    if (active) $("noteModel").value = info.model;
+    else if (first)
+      $("noteModel").value =
+        info.model ||
+        (availableModels.includes(info.default)
+          ? info.default
+          : availableModels[0] || info.default);
+    $("noteModel").disabled = $("editNote").disabled = active;
+    $("stopNote").hidden = !active;
+    $("stopNote").disabled = !!info.cancel;
+    $("makeNote").hidden = active;
+    show("makeNote", info.markdown ? "Создать заново" : "Создать конспект");
+    let status =
+      info.state === "idle"
+        ? "Разделы, примеры и таймкоды по сохранённому тексту. Запись остаётся на компьютере."
+        : states[info.state];
+    if (active) {
+      status = info.cancel
+        ? "Отменяем…"
+        : info.state === "queued"
+          ? "В очереди · ждём освобождения движка"
+          : info.total
+            ? "Готово частей " + info.done + " из " + info.total
+            : "Подготовка текста";
+      status += " · " + info.backend.toUpperCase() + " · Можно закрыть окно";
+      noteTimer = setTimeout(() => fetchNote(), 1400);
+    }
+    show("noteStatus", status);
+    const bar = $("noteProgress");
+    bar.hidden = !active;
+    if (info.total) {
+      bar.max = info.total;
+      bar.value = info.done;
+    } else bar.removeAttribute("value");
+    modelHint();
+    if (info.error) show("noteError", errors[info.error] || errors.notes_engine);
+    $("noteResult").hidden = !info.markdown;
+    if (info.markdown) {
+      show(
+        "noteVersion",
+        (info.stale ? "Устарел · " : info.state !== "completed" ? "Предыдущий · " : "") +
+          "Qwen3.5 " +
+          info.saved_model +
+          " · ред. " +
+          (info.saved_revision + 1),
+      );
+      $("getNote").href = "/api/v1/" + base + ".md";
+      if (noteInfo?.saved_at !== info.saved_at) readNote(info.markdown);
+    }
+    noteInfo = info;
+  } catch (e) {
+    if (seq === noteSeq) show("noteError", e.message + " Закройте и снова откройте конспект.");
+  }
+}
+$("notes").onclick = () => {
+  noteInfo = null;
+  editingNote(false);
+  $("noteResult").hidden = $("stopNote").hidden = $("noteProgress").hidden = true;
+  $("makeNote").hidden = false;
+  $("noteModel").disabled = true;
+  show("noteSource", current.name);
+  show("noteError", "");
+  show("noteStatus", "Проверяем состояние…");
+  $("noteDialog").showModal();
+  fetchNote("", true);
+};
+function discardDraft() {
+  return (
+    $("noteDraft").hidden ||
+    $("noteDraft").value === noteInfo?.markdown ||
+    confirm("Отменить несохранённые правки конспекта?")
+  );
+}
+$("noteClose").onclick = () => {
+  if (discardDraft()) $("noteDialog").close();
+};
+$("noteDialog").oncancel = (e) => {
+  if (!discardDraft()) e.preventDefault();
+};
+$("noteDialog").onclose = () => {
+  ++noteSeq;
+  clearTimeout(noteTimer);
+  $("noteText").replaceChildren();
+  $("noteDraft").value = "";
+  $("getNote").removeAttribute("href");
+};
+$("makeNote").onclick = () => {
+  if (
+    !noteInfo?.markdown ||
+    confirm("Заменить текущий конспект вместе с правками после успешной генерации?")
+  )
+    fetchNote("?revision=" + current.revision + "&model=" + $("noteModel").value);
+};
+$("stopNote").onclick = () => fetchNote("/cancel");
+$("editNote").onclick = () => editingNote(true);
+$("discardNote").onclick = () => {
+  if (discardDraft()) editingNote(false);
+};
+$("saveNote").onclick = async () => {
+  const seq = noteSeq;
+  $("saveNote").disabled = $("noteDraft").readOnly = true;
+  try {
+    await api("jobs/" + current.id + "/notes", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ saved_at: noteInfo.saved_at, markdown: $("noteDraft").value }),
+    });
+    if (seq === noteSeq) {
+      editingNote(false);
+      await fetchNote("", true);
+    }
+  } catch (e) {
+    if (seq === noteSeq) show("noteError", e.message);
+  } finally {
+    $("saveNote").disabled = $("noteDraft").readOnly = false;
+  }
+};
