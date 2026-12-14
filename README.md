@@ -1,4 +1,6 @@
-# SpeechStudio 1.6.0 · Перевод субтитров
+# SpeechStudio 1.7.0 · Запуск из меню «Пуск»
+
+**Windows 11 x64.** Подготовьте зависимости ниже, распакуйте ZIP в отдельную чистую папку и дважды щёлкните **Install.cmd**. Для уже установленной полной 1.7.0 используйте **AddMenu.cmd**. Откройте **Пуск → SpeechStudio**. Для выхода выберите **Остановить SpeechStudio**. [Подробности, проверка и откат](docs/1.7.0.md)
 
 [Перевод EN ↔ RU, переключение дорожек, обновление и откат](docs/1.6.0.md)
 
@@ -21,8 +23,8 @@
 ## Первый запуск на Windows 11 x64
 
 1. Распакуйте ZIP в отдельную папку с правом записи, например `C:\SpeechStudio`. Оставьте запас места для SDK, инструментов сборки, модели, загружаемых записей и WAV (32 КБ/с). Папка не должна синхронизироваться с облаком.
-2. Установите драйвер AMD с поддержкой Vulkan, **CPython 3.12 x64 с командой py**, Git, CMake и **Visual Studio 2022 Build Tools** с рабочей нагрузкой «Разработка классических приложений на C++», MSVC x64 и Windows SDK. Установите **LunarG Vulkan SDK** для Windows с glslc, vulkaninfo и заголовками Vulkan. Установщик добавляет закреплённый CMake-пакет SPIRV-Headers в папку проекта. Нужны команды `py -3.12`, `git`, `cmake`, `cl`, `glslc`. Для сборки откройте **Developer PowerShell for VS 2022**. Установка на ваш компьютер выполняется только вами. [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) · [Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
-3. Перейдите в папку, содержащую Install.ps1 и этот README. Выполните:
+2. Установите драйвер AMD с поддержкой Vulkan, **CPython 3.12 x64 с командой py**, Git, CMake и **Visual Studio 2022 Build Tools** с рабочей нагрузкой «Разработка классических приложений на C++», MSVC x64 и Windows SDK. Установите **LunarG Vulkan SDK** для Windows с glslc, vulkaninfo и заголовками Vulkan. Установщик добавляет закреплённый CMake-пакет SPIRV-Headers в папку проекта. Нужны команды `py -3.12`, `git`, `cmake`, `cl`, `glslc`. Дважды щёлкните **Install.cmd**. Он сам подключит инструменты сборки. Дальнейшие пункты для ручной установки по желанию. Установка на ваш компьютер выполняется только вами. [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) · [Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022)
+3. Для ручной установки откройте Developer PowerShell for VS 2022 в папке с Install.ps1 и выполните команды.
 
 ```powershell
 .\Install.ps1

@@ -90,9 +90,16 @@ def validate(report):
         raise LaunchError(f"В Vulkan нет GPU {selected}. Проверьте драйвер и номер gpu в config.json.")
     radeon = [n for n, name in devices.items() if re.search(r"RX\s*6650\s*XT\b", name, re.I)]
     if radeon and selected not in radeon:
-        raise LaunchError(
-            f"Выбран {devices[selected]}. Для Radeon RX 6650 XT укажите gpu = {radeon[0]} в config.json. Настройки не изменены."
+        return (
+            f"Выбран {devices[selected]}. Для Radeon RX 6650 XT номер gpu в config.json — {radeon[0]}. "
+            "Запуск продолжится с выбранным устройством. Настройки не изменены."
         )
+    if not radeon and "radeon" in devices[selected].lower():
+        return (
+            f"Vulkan видит {devices[selected]}, но не RX 6650 XT. Проверьте драйвер, если ожидали эту карту. "
+            "Запуск продолжится с выбранным устройством."
+        )
+    return None
 
 
 def preflight():
@@ -100,7 +107,9 @@ def preflight():
     from .config import settings
 
     setup_path()
-    validate(diagnostics(settings()))
+    warning = validate(diagnostics(settings()))
+    if warning:
+        message(warning, False)
     if not (ROOT / "static/index.html").is_file():
         raise LaunchError("Нет файлов интерфейса. Распакуйте ZIP целиком.")
 

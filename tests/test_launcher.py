@@ -39,7 +39,6 @@ def report():
 @pytest.mark.parametrize(
     "bad,reason",
     [
-        (dict(gpu_index=0), "6650 XT"),
         (dict(gpu_index=5), "GPU 5"),
         (dict(vulkan_inventory=None), "Vulkan"),
         (dict(ffmpeg=None), "FFmpeg"),
@@ -51,6 +50,13 @@ def report():
 def test_preflight(bad, reason):
     with pytest.raises(app.LaunchError, match=reason):
         app.validate({**report(), **bad})
+
+
+def test_radeon_selection_does_not_override_settings():
+    cfg = {**report(), "gpu_index": 0}
+    assert "6650 XT" in app.validate(cfg) and cfg["gpu_index"] == 0
+    cfg["vulkan_inventory"]["output"] = cfg["vulkan_inventory"]["output"][:2]
+    assert "драйвер" in app.validate(cfg)
 
 
 def test_selected_vulkan_and_cpu():
