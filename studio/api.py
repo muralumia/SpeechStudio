@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from .config import ROOT, Language, settings
 from .downloads import Downloads
 from .export import MIME, export
+from .link_import import LinkImports
 from .service import ingest, remove_finished
 from .store import Store
 
@@ -22,6 +23,12 @@ from .store import Store
 class VideoRequest(BaseModel, extra="forbid"):
     url: str = Field(min_length=1, max_length=512)
     height: Literal[360, 720] = 720
+    permitted: Literal[True]
+
+
+class LinkRequest(BaseModel, extra="forbid"):
+    url: str = Field(min_length=1, max_length=512)
+    lang: Language = "auto"
     permitted: Literal[True]
 
 
@@ -39,16 +46,18 @@ def create_app(s=None, port=8765, expected_worker=None):
         app.state.db = Store(s)
         try:
             app.state.downloads = Downloads(s)
+            app.state.links = LinkImports(app.state.db)
             try:
                 yield
             finally:
+                app.state.links.close()
                 app.state.downloads.close()
         finally:
             app.state.db.close()
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.2.0",
+        version="1.3.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -97,7 +106,10 @@ def create_app(s=None, port=8765, expected_worker=None):
                 request.headers.get("x-studio-token", "").encode(), token.encode()
             ):
                 return Response(status_code=403)
-            if request.method == "POST" and request.url.path.rstrip("/") == "/api/v1/video":
+            if request.method == "POST" and request.url.path.rstrip("/") in {
+                "/api/v1/video",
+                "/api/v1/youtube",
+            }:
                 length = request.headers.get("content-length", "")
                 if (
                     not length.isdecimal()
@@ -154,6 +166,18 @@ def create_app(s=None, port=8765, expected_worker=None):
             "free_gib": round(shutil.disk_usage(s.data).free / 2**30, 1),
             "ram_available_gib": round(psutil.virtual_memory().available / 2**30, 1),
         }
+
+    @app.get("/api/v1/youtube")
+    def link_status():
+        return app.state.links.status()
+
+    @app.post("/api/v1/youtube", status_code=202)
+    def import_youtube(body: LinkRequest):
+        return app.state.links.start(body.url, body.lang)
+
+    @app.post("/api/v1/youtube/{id}/cancel")
+    def cancel_link(id: str):
+        return app.state.links.cancel(id)
 
     @app.get("/api/v1/video")
     def video_status():

@@ -21,6 +21,7 @@ ERRORS = {
     7: "disk_reserve",
     8: "video_tools",
     9: "youtube_failed",
+    10: "youtube_audio",
 }
 
 
@@ -70,7 +71,7 @@ def options(cap):
     return opts
 
 
-def select(info, video, seconds, cap, height):
+def select(info, video, seconds, cap, height, *, audio_only=False):
     if (
         not info
         or info.get("_type", "video") != "video"
@@ -108,6 +109,44 @@ def select(info, video, seconds, cap, height):
         and f.get("vcodec") == "none"
         and (f.get("audio_channels") or 2) <= 2
     ]
+    if audio_only:
+        # Use the normal YouTube order within a language, prefer original audio.
+        separate = [
+            f
+            for f in streams
+            if f.get("vcodec") == "none"
+            and (
+                (f.get("ext") == "m4a" and aac(f))
+                or (f.get("ext") == "webm" and f.get("acodec") in {"opus", "vorbis"})
+            )
+        ]
+        # Never switch to a whole video on a size error or a denied audio request.
+        choices = separate or [
+            f
+            for f in streams
+            if f.get("ext") == "mp4"
+            and aac(f)
+            and f.get("vcodec") not in (None, "none")
+            and f.get("height")
+        ]
+        if not choices:
+            raise Rejected(10)
+        fits = [f for f in choices if (f.get("filesize") or 0) <= cap]
+        if not fits:
+            raise Rejected(6)
+        if not separate:
+            return [min(fits, key=lambda f: f["height"])]
+
+        def priority(f):
+            return (
+                f.get("language_preference") or 0,
+                bool(info.get("language") and f.get("language") == info["language"]),
+                f.get("ext") == "m4a",
+                (f.get("audio_channels") or 2) <= 2,
+            )
+
+        return [max(reversed(fits), key=priority)]
+
     videos = [
         f
         for f in streams
@@ -129,7 +168,7 @@ def select(info, video, seconds, cap, height):
     raise Rejected(6 if too_large else 4)
 
 
-def download(video, seconds, cap, reserve, height, folder=Path(".")):
+def download(video, seconds, cap, reserve, height, folder=Path("."), *, audio_only=False):
     import yt_dlp
     import yt_dlp_ejs  # noqa: F401
     from yt_dlp.downloader.http import HttpFD
@@ -143,15 +182,21 @@ def download(video, seconds, cap, reserve, height, folder=Path(".")):
         if shutil.disk_usage(folder).free < reserve:
             raise Rejected(7)
 
-    with yt_dlp.YoutubeDL(options(cap)) as ydl:
+    opts = options(cap)
+    if audio_only:
+        opts["format"] = "bestaudio/best"
+    with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(
             "https://www.youtube.com/watch?v=" + video, download=False, ie_key="Youtube"
         )
-        tracks = select(info, video, seconds, cap, height)
+        tracks = select(info, video, seconds, cap, height, audio_only=audio_only)
+        if audio_only and tracks[0].get("vcodec") != "none":
+            (folder / "muxed").touch()
         (folder / "receiving").touch()
         for i, track in enumerate(tracks):
             # Force the built-in HTTPS downloader. FFmpeg only sees local files.
-            out = folder / f"track{i}.mp4"
+            suffix = "webm" if audio_only and track["ext"] == "webm" else "mp4"
+            out = folder / f"track{i}.{suffix}"
             fd = HttpFD(ydl, {**ydl.params, "max_filesize": cap - used, "http_chunk_size": 8388608})
             fd.add_progress_hook(progress)
             ok, _ = fd.download(str(out), track.copy())
@@ -216,7 +261,7 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
         return 3
     try:
-        download(video, *map(int, sys.argv[2:]))
+        download(video, *map(int, sys.argv[2:6]), audio_only=sys.argv[6:] == ["audio"])
         return 0
     except ImportError:
         return 8

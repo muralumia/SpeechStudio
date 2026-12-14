@@ -56,7 +56,7 @@ def youtube_id(url):
     return video
 
 
-def receive(folder, video, height, s, check, stage):
+def receive(folder, video, height, s, check, stage, *, audio_only=False):
     cap = s.upload_mib << 20
     args = [
         sys.executable,
@@ -68,6 +68,8 @@ def receive(folder, video, height, s, check, stage):
         str(s.reserve_mib << 20),
         str(height),
     ]
+    if audio_only:
+        args.append("audio")
     env = {**os.environ, "DENO_NO_UPDATE_CHECK": "1", "DENO_DIR": str(folder / "deno")}
     proc = subprocess.Popen(
         args,
@@ -82,7 +84,9 @@ def receive(folder, video, height, s, check, stage):
         while proc.poll() is None:
             check()
             if not receiving and (folder / "receiving").exists():
-                stage("downloading")
+                stage(
+                    "downloading_muxed" if audio_only and (folder / "muxed").exists() else "downloading"
+                )
                 receiving = True
             # The native downloader renames .part to .mp4 while we poll.
             with contextlib.suppress(FileNotFoundError):
@@ -189,6 +193,23 @@ class DownloadFile(FileResponse):
                 self.manager.readers -= 1
 
 
+def session_cache(s, name):
+    root = s.data / name
+    if root.is_symlink() or root.is_junction():
+        raise RuntimeError("unsafe video cache")
+    root.mkdir(exist_ok=True, mode=0o700)
+    for entry in root.iterdir():
+        if (
+            re.fullmatch(r"session-[0-9a-f]{32}", entry.name)
+            and not entry.is_symlink()
+            and not entry.is_junction()
+            and entry.is_dir()
+        ):
+            shutil.rmtree(entry, ignore_errors=True)
+
+    return root
+
+
 class Downloads:
     def __init__(self, s):
         self.s = s
@@ -197,18 +218,7 @@ class Downloads:
         self.job = {}
         self.thread = None
         self.readers = 0
-        self.root = s.data / "youtube-cache"
-        if self.root.is_symlink() or self.root.is_junction():
-            raise RuntimeError("unsafe video cache")
-        self.root.mkdir(exist_ok=True, mode=0o700)
-        for entry in self.root.iterdir():
-            if (
-                re.fullmatch(r"session-[0-9a-f]{32}", entry.name)
-                and not entry.is_symlink()
-                and not entry.is_junction()
-                and entry.is_dir()
-            ):
-                shutil.rmtree(entry, ignore_errors=True)
+        self.root = session_cache(s, "youtube-cache")
 
     def status(self):
         with self.lock:
