@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import notes, lesson
+from . import notes, lesson, tracks
 from .adapters import Failure
 from .config import ROOT, Language, settings
 from .downloads import Downloads
@@ -67,7 +67,7 @@ def create_app(s=None, port=8765, expected_worker=None):
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.5.0",
+        version="1.6.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -300,6 +300,59 @@ def create_app(s=None, port=8765, expected_worker=None):
             export(json.loads(job["result"]), fmt, times),
             media_type=MIME[fmt],
             headers={"Content-Disposition": f'attachment; filename="transcript-{id[:8]}.{fmt}"'},
+        )
+
+    def track_data(id):
+        job = row(id)
+        info = db().one("SELECT * FROM tracks WHERE id=:id", id=id) or {"state": "idle"}
+        info["stale"] = bool(info.get("lines") and info.get("saved_revision") != job["revision"])
+        info["lines"] = json.loads(info["lines"]) if info.get("lines") and not info["stale"] else None
+        return job, info
+
+    @app.get("/api/v1/jobs/{id}/track")
+    def get_track(id: str):
+        _, info = track_data(id)
+        info["default"] = s.note_default
+        info["available"] = [
+            key for key, path in s.note_models.items() if path.is_file() and shutil.which(s.llama)
+        ]
+        return info
+
+    @app.post("/api/v1/jobs/{id}/track", status_code=202)
+    def start_track(
+        id: str,
+        target: Literal["en", "ru"],
+        revision: int = Query(ge=0),
+        model: Literal["4B", "9B"] | None = None,
+    ):
+        row(id)
+        size = model or s.note_default
+        try:
+            lesson.paths(s, size)
+        except Failure as exc:
+            raise HTTPException(503, "notes_missing") from exc
+        tracks.request(db(), id, revision, size, target)
+        return {"accepted": True}
+
+    @app.post("/api/v1/jobs/{id}/track/cancel")
+    def cancel_track(id: str):
+        row(id)
+        tracks.cancel(db(), id)
+        return {"accepted": True}
+
+    @app.get("/api/v1/jobs/{id}/track/{fmt}")
+    def export_track(id: str, fmt: Literal["srt", "vtt"], revision: int = Query(ge=0)):
+        job, info = track_data(id)
+        if not info["lines"] or info["saved_revision"] != revision:
+            raise HTTPException(409, "tracks_changed")
+        result = json.loads(job["result"])
+        for seg, line in zip(result["segments"], info["lines"], strict=True):
+            seg["text"] = line
+        name = f"subtitles-{id[:8]}-{info['saved_target']}.{fmt}"
+        return Response(
+            export(result, fmt, True),
+            media_type=MIME[fmt],
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )
 
     @app.get("/api/v1/jobs/{id}/notes")

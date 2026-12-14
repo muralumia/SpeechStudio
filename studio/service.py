@@ -146,6 +146,7 @@ def housekeeping(db):
             db.change(
                 """DELETE FROM jobs WHERE ended<:cut
                    AND NOT EXISTS(SELECT 1 FROM notes WHERE notes.id=jobs.id AND (notes.state IN ('queued','generating') OR notes.saved_at>=:cut))
+                   AND NOT EXISTS(SELECT 1 FROM tracks WHERE tracks.id=jobs.id AND (tracks.state IN ('queued','generating') OR tracks.saved_at>=:cut))
                    AND (revision=0 OR updated<:cut)
                    AND state IN ('completed','failed','cancelled','interrupted')""",
                 cut=cutoff,

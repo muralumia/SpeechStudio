@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .adapters import Cancelled, Failure, Interrupted, WhisperCLI, extract, probe
-from . import notes
+from . import notes, tracks
 from .config import settings
 from .service import housekeeping, model_digest, room
 from .store import Store
@@ -126,6 +126,7 @@ def serve(s, stop, engine=None, lock_timeout=0):
         with db.lock("worker", lock_timeout):
             db.recover()
             notes.recover(db)
+            tracks.recover(db)
             log_setup(db.root)
             work = db.root / "work"
             if work.exists():
@@ -164,15 +165,16 @@ def serve(s, stop, engine=None, lock_timeout=0):
                             )
                             temp.replace(heartbeat)
                             pulse = now + 1
-                        # Drain even a parallel Whisper pool before admitting a note.
+                        # Drain the entire Whisper pool before loading either text model.
                         if exclusive in pending:
                             stop.wait(0.25)
                             continue
-                        if notes.waiting(db):
+                        queue = notes if notes.waiting(db) else tracks if tracks.waiting(db) else None
+                        if queue:
                             if not pending and not stop.is_set():
-                                item = notes.claim(db)
+                                item = queue.claim(db)
                                 if item:
-                                    exclusive = pool.submit(notes.generate, db, item, stop)
+                                    exclusive = pool.submit(queue.generate, db, item, stop)
                                     pending.add(exclusive)
                             stop.wait(0.25)
                             continue

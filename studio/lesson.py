@@ -69,17 +69,17 @@ def paths(s, model):
     return str(Path(binary).resolve()), path.resolve()
 
 
-def infer(s, model, text, folder, check, timeout):
+def infer(s, model, text, folder, check, timeout, *, instruction=INSTRUCTION, rules=GRAMMAR, tokens=780):
     binary, path = paths(s, model)
     prompt = folder / "source.txt"
     clean = text.replace("<|", "‹|").replace("[КОНЕЦ]", "[конец записи]")
     prompt.write_text(
-        f"<|im_start|>system\n{INSTRUCTION}<|im_end|>\n<|im_start|>user\n{clean}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        f"<|im_start|>system\n{instruction}<|im_end|>\n<|im_start|>user\n{clean}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
         encoding="utf-8",
     )
     gpu = s.backend == "vulkan"
     grammar = folder / "plan.gbnf"
-    grammar.write_text(GRAMMAR, encoding="utf-8")
+    grammar.write_text(rules, encoding="utf-8")
     args = [
         binary,
         "--offline",
@@ -102,7 +102,7 @@ def infer(s, model, text, folder, check, timeout):
         "-c",
         "8192",
         "-n",
-        "780",
+        str(tokens),
         "-b",
         "256",
         "-ub",
