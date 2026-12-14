@@ -86,7 +86,7 @@ Invoke-RestMethod "$api/jobs/$($job.id)"
 
 ```sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
+.venv/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements.lock -r requirements-video.lock
 git clone --branch v1.9.6 --depth 1 https://github.com/ggml-org/whisper.cpp.git tools/whisper.cpp
 git -C tools/whisper.cpp rev-parse HEAD
 cmake -S tools/whisper.cpp -B tools/whisper-build -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF
