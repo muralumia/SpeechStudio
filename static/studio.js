@@ -12,6 +12,11 @@ const states = {
   interrupted: "Прервано",
 };
 const errors = {
+  tracks_empty: "Нет текста для перевода.",
+  tracks_limit: "Слишком длинная запись. Разделите на части.",
+  tracks_changed: "Текст изменился. Запустите перевод заново.",
+  tracks_conflict: "Задание уже запущено или текст изменился. Обновите страницу.",
+  tracks_invalid: "Модель вернула неполный перевод. Попробуйте другую модель.",
   preview_busy: "Уже готовится видео. Повторно откройте запись чуть позже.",
   preview_size: "Копия превышает лимит размера файла.",
   preview_failed: "Не удалось подготовить видео. Проверьте FFmpeg с libvpx и libopus.",
@@ -761,15 +766,114 @@ $("stopPreview").onclick = () => {
   conversion?.abort();
   previewError("Подготовка остановлена.");
 };
-function paintCaption() {
-  const enabled = $("subtitles").getAttribute("aria-pressed") === "true";
-  $("caption").textContent = enabled ? active?.querySelector("textarea")?.value || "" : "";
+let trackInfo, trackTimer, trackSeq = 0, translated = false, trackPending = false;
+const trackLabels = {ru: "Русский", en: "English"};
+function usableTrack() {
+  return !!trackInfo?.lines && !dirty && trackInfo.saved_revision === current?.revision;
 }
-$("subtitles").onclick = (e) => {
-  const button = e.currentTarget;
-  button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+function paintCaption() {
+  const field = active?.querySelector("textarea");
+  const enabled = $("subtitles").getAttribute("aria-pressed") === "true";
+  if (!usableTrack()) translated = false;
+  const text = !enabled || !field ? "" : translated
+    ? trackInfo.lines[Number(field.dataset.index)] : field.value;
+  $("caption").textContent = text || "";
+  $("audioCaption").textContent = frame.hidden ? text || "" : "";
+  $("quickTrack").hidden = !usableTrack();
+  $("quickTrack").value = translated ? "translation" : "original";
+  $("trackChoice").value = enabled ? $("quickTrack").value : "off";
+}
+function selectTrack(mode) {
+  if (mode === "translation" && !usableTrack()) return;
+  translated = mode === "translation";
+  $("subtitles").setAttribute("aria-pressed", String(mode !== "off"));
+  paintCaption();
+}
+$("subtitles").onclick = () => {
+  $("subtitles").setAttribute("aria-pressed", String($("subtitles").getAttribute("aria-pressed") !== "true"));
   paintCaption();
 };
+$("quickTrack").onchange = $("trackChoice").onchange = e => selectTrack(e.target.value);
+function resetTrack() {
+  trackSeq++;
+  clearTimeout(trackTimer);
+  trackInfo = null;
+  translated = trackPending = false;
+  $("subtitles").setAttribute("aria-pressed", "false");
+  $("audioCaption").textContent = "";
+  $("quickTrack").hidden = true;
+  $("tracks").classList.remove("working");
+}
+function renderTrack() {
+  if (!current?.result) return;
+  const info = trackInfo || {};
+  const busy = ["queued","generating"].includes(info.state);
+  const ready = usableTrack();
+  const saved = trackLabels[info.saved_target];
+  $("trackChoice").options[2].disabled = !ready;
+  $("quickTrack").options[1].textContent = $("trackChoice").options[2].textContent =
+    ready ? saved : "Перевод";
+  $("trackFiles").hidden = !ready;
+  if (ready) for (const fmt of ["srt","vtt"])
+    $("get"+fmt).href = "/api/v1/jobs/"+current.id+"/track/"+fmt+"?revision="+current.revision;
+  const missing = !info.available?.includes($("trackModel").value);
+  $("tracks").classList.toggle("working",busy);
+  $("startTrack").hidden = !info.state || busy;
+  $("startTrack").disabled = missing || dirty || saving || trackPending;
+  $("startTrack").textContent = ready ? "Перевести заново" : "Перевести";
+  $("cancelTrack").hidden = !busy;
+  $("cancelTrack").disabled = !!info.cancel || trackPending;
+  $("trackModel").disabled = $("target").disabled = busy || trackPending;
+  const states = {idle:"", queued:"В очереди", generating:info.cancel ? "Останавливаем…" :
+    "Переводим" + (info.total ? " · готово частей " + info.done + " из " + info.total : ""),
+    completed:"Готово", cancelled:"Перевод отменён", interrupted:"Перевод прерван. Запустите снова.",
+    failed: errors[info.error] || "Не удалось перевести запись."};
+  show("trackState", [states[info.state] ?? "Загружаем…", ready ? "· "+saved+" · "+info.saved_model : "",
+    dirty || saving ? "Сохраните правки или отмените их." :
+    info.stale || (info.lines && !ready) ? "Текст изменился. Переведите заново." : "",
+    info.state && !busy && missing ? errors.notes_missing : ""].filter(Boolean).join("  "));
+  paintCaption();
+}
+async function loadTrack(action) {
+  const job = current, seq = ++trackSeq;
+  clearTimeout(trackTimer);
+  if (!job?.result) return;
+  const path = "jobs/"+job.id+"/track";
+  trackPending = true;
+  renderTrack();
+  try {
+    if (action) await api(path+action,{method:"POST"});
+    const info = await api(path);
+    if (seq !== trackSeq || current !== job) return;
+    if (!trackInfo || action || $("trackDialog").open === false) {
+      $("trackModel").value = info.model || (info.available.includes(info.default) ? info.default : info.available[0] || info.default);
+      $("target").value = info.target || (job.result.language === "ru" ? "en" : "ru");
+    }
+    const wasBusy = ["queued","generating"].includes(trackInfo?.state);
+    trackInfo = info;
+    trackPending = false;
+    renderTrack();
+    if (["queued","generating"].includes(info.state)) trackTimer = setTimeout(()=>loadTrack(),1200);
+    else if ((wasBusy || action) && !$("trackDialog").open) notify($("trackState").textContent);
+  } catch(e) {
+    if (seq !== trackSeq) return;
+    trackPending = false;
+    renderTrack();
+    show("trackState", e.message);
+    if (!$("trackDialog").open) notify(e.message);
+  }
+}
+$("trackModel").onchange = renderTrack;
+$("tracks").onclick = () => {
+  $("trackDialog").showModal();
+  if (!trackPending) loadTrack();
+};
+$("startTrack").onclick = async () => {
+  if (trackPending || dirty || saving) return;
+  if (usableTrack() && !(await ask("Заменить перевод?", "После успешного перевода прежняя дорожка заменится. Оригинал сохранится.", "Перевести"))) return;
+  loadTrack("?"+new URLSearchParams({target:$("target").value,model:$("trackModel").value,revision:current.revision}));
+};
+$("cancelTrack").onclick = () => loadTrack("/cancel");
 $("expand").hidden = !document.fullscreenEnabled;
 $("expand").onclick = () => safe(() => document.fullscreenElement
   ? document.exitFullscreen() : screenBox.requestFullscreen());
@@ -906,6 +1010,7 @@ let matches = [],
   cursor = -1,
   active = null;
 function draw() {
+  resetTrack();
   const j = current,
     r = j.result;
   $("blank").hidden = true;
@@ -984,6 +1089,7 @@ function draw() {
   seekProgress();
   playing(false);
   active = null;
+  loadTrack();
   const frag = document.createDocumentFragment();
   for (const [index, seg] of r.segments.entries()) {
     const row = document.createElement("div"),
@@ -1053,6 +1159,7 @@ $("remove").onclick = () =>
     await api("jobs/" + job.id, { method: "DELETE" });
     if (current?.id === job.id) {
       selection++;
+      resetTrack();
       current = null;
       dirty = false;
       document.body.classList.remove("viewing");
@@ -1135,6 +1242,7 @@ audio.onloadedmetadata = () => {
   if (!audio.videoWidth && !conversion && /\.(mp4|webm)$/i.test(current?.name))
     inspectPicture(current);
   frame.hidden = !audio.videoWidth;
+  paintCaption();
   syncCue();
   if (Number.isFinite(audio.duration)) {
     $("seek").max = audio.duration;
@@ -1249,8 +1357,8 @@ function syncEdits(target = null) {
     if (changed) changes.add(el);
     else changes.delete(el);
   }
-  paintCaption();
   dirty = changes.size > 0;
+  renderTrack();
   $("save").disabled = !dirty || saving;
   $("undo").disabled = !dirty || saving;
   $("remove").disabled = saving;

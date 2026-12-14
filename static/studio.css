@@ -1862,3 +1862,25 @@ dd {
 @media (max-width: 850px) {
   #picture { margin: 0 8px; height: min(52vw, 30vh); }
 }
+
+#tracks { font-weight: 650; min-width: 44px; padding: 0 10px; }
+#tracks.working { color: var(--on); background: var(--primary); }
+#trackDialog label, #trackFiles {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin: 14px 0;
+}
+#trackDialog select { min-height: 42px; border-radius: 16px; padding: 6px 12px; }
+#trackDialog p { color: var(--muted); }
+#trackState { background: var(--low); border-radius: 16px; padding: 12px; }
+#trackState:empty, #audioCaption:empty { display: none; }
+#quickTrack {
+  pointer-events: auto; background: #28232ee6; color: white; border-radius: 20px;
+  padding: 6px; min-height: 38px; max-width: 34%; border: 1px solid #ffffff45;
+}
+#audioCaption { margin: 4px 16px; padding: 8px 12px; background: var(--low);
+  text-align: center; border-radius: 14px; overflow-wrap: anywhere; max-height: 18vh; overflow: auto; }
+@media (max-width: 610px) {
+  .tools { flex-wrap: wrap; }
+  .tools .search { min-width: 95px; }
+  #trackDialog { padding: 18px; }
+}

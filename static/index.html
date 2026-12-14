@@ -181,6 +181,7 @@
                   placeholder="Поиск в тексте"
                   maxlength="250"
               /></label>
+              <button id="tracks" class="tonal" title="Перевод субтитров" aria-label="Перевод субтитров">A⇄Я</button>
               <span id="hits" role="status"></span>
               <button
                 hidden
@@ -213,11 +214,13 @@
                 <video id="player" playsinline preload="metadata" title="Нажмите для паузы или удерживайте для 2×"></video>
                 <div id="screenTools">
                   <button id="subtitles" aria-label="Субтитры" title="Субтитры" aria-pressed="false">CC</button>
+                  <select id="quickTrack" aria-label="Дорожка субтитров" hidden><option value="original">Оригинал</option><option value="translation">Перевод</option></select>
                   <span id="fast" hidden>2×</span>
                   <button id="expand" aria-label="Полный экран" title="Полный экран">⛶</button>
                 </div>
                 <div id="caption" dir="auto"></div>
               </div>
+              <div id="audioCaption" dir="auto"></div>
             <div id="playerBar" class="row">
               <button class="filled icon" id="play" aria-label="Слушать" data-i="play"></button>
               <span id="position">0:00</span
@@ -307,6 +310,25 @@
     </main>
     <div id="notice" role="status"></div>
     <div id="dropOverlay" hidden>Перетащите файлы сюда</div>
+    <dialog id="trackDialog" aria-labelledby="trackTitle">
+      <div class="row heading">
+        <h2 id="trackTitle">Субтитры</h2>
+        <button data-close class="icon" data-i="close" aria-label="Закрыть"></button>
+      </div>
+      <label>Показывать
+        <select id="trackChoice"><option value="off">Выключено</option><option value="original">Оригинал</option><option value="translation" disabled>Перевод</option></select>
+      </label>
+      <div id="trackFiles" hidden>Скачать перевод <a download id="getsrt" class="tonal">SRT</a> <a download id="getvtt" class="tonal">VTT</a></div>
+      <h3>Локальный перевод</h3>
+      <p>Qwen работает на этом компьютере. Оригинал и время каждой строки сохранятся. Проверьте перевод по записи.</p>
+      <label>Язык перевода<select id="target"><option value="ru">Русский</option><option value="en">English</option></select></label>
+      <label>Модель<select id="trackModel"><option value="9B">Qwen3.5 · 9B</option><option value="4B">Qwen3.5 · 4B</option></select></label>
+      <p id="trackState" role="status"></p>
+      <div class="row end">
+        <button id="cancelTrack" hidden>Отменить перевод</button>
+        <button id="startTrack" class="filled" hidden>Перевести</button>
+      </div>
+    </dialog>
     <dialog id="noteDialog" aria-labelledby="noteHeading">
       <div class="row heading">
         <h2 id="noteHeading">Конспект</h2>
