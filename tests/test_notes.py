@@ -66,9 +66,15 @@ def test_chunks_and_structure():
     assert "".join("".join(p[2].split()) for p in parts) == "".join(text.split()) + "Финал"
     for raw in ["обрыв", "[КОНЕЦ]", "Тема\n<think>тайна</think>[КОНЕЦ]"]:
         with pytest.raises(Failure):
-            lesson.section(raw)
-    title, body = lesson.section("Тема\n![x](https://example.org/x) <img src=a> $x^2$ [КОНЕЦ]")
-    assert "<img" not in body and "https:" not in body and "$x^2$" in body
+            lesson.section(raw, ["Тема"])
+    units = ["Скорость — путь за единицу времени.", "Формула v = s / t.", "Пример: 60 км/ч."]
+    title, roles = lesson.section("Лишние узлы и 1000 метров\n1D 2F 3E 49A [end of text]", units)
+    body = lesson.render(units, roles)
+    assert "узлы" not in title and "1000" not in body and "$v = s / t$" in body
+    assert "60 км/ч" in body
+    with pytest.raises(Failure):
+        lesson.section("Тема\n99A", units)
+    assert "| Термин |" in lesson.render(["А — первое", "Б — второе"], {0: "D", 1: "D"})
 
 
 def test_notes_api(ready, monkeypatch):
@@ -99,7 +105,7 @@ def test_notes_api(ready, monkeypatch):
         assert "--offline" in argv and "Vulkan0" in argv
         return (
             0,
-            "Тест\n### Пример\n- Слово [КОНЕЦ]".encode(),
+            "Тест\n1A".encode(),
             "offloaded 33/33 layers to GPU\nVulkan0 model buffer size = 5",
         )
 
@@ -110,7 +116,7 @@ def test_notes_api(ready, monkeypatch):
     assert db.get(id) == original
     downloaded = c.get(path + ".md")
     assert downloaded.text == info["markdown"] and "00:00:00.000" in downloaded.text
-    assert "Слово" in downloaded.text
+    assert "Проверка" in downloaded.text and "Тест" not in downloaded.text
     assert not list((db.root / "work").iterdir())
     assert c.post(post).is_success
     monkeypatch.setattr(lesson, "run_tool", lambda *a, **kw: (1, b"", "out of device memory"))
@@ -128,8 +134,8 @@ def test_exercises_are_quoted_not_solved(monkeypatch):
     from studio import lesson
 
     def fake(s, model, source, *a):
-        assert "180" not in source and "Дальше" in source
-        return "Тема\n### Формула\n$v=s/t$\n[КОНЕЦ]"
+        assert "180" in source and "Дальше" in source
+        return "Решение за три часа\n1A 3A"
 
     monkeypatch.setattr(lesson, "infer", fake)
     _, body = lesson.study_part(
@@ -175,9 +181,7 @@ def test_note_dialog(tmp_path, media, monkeypatch):
     )
     s.note_models["9B"].touch()
     seed(s, media)
-    monkeypatch.setattr(
-        lesson, "infer", lambda *a: "Внимание\n### Определение\n- **Внимание** и звуки.\n[КОНЕЦ]"
-    )
+    monkeypatch.setattr(lesson, "infer", lambda *a: "Внимание\n1D 2E 3A 4C 5S 6T")
     stop = threading.Event()
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
@@ -226,3 +230,154 @@ def test_note_dialog(tmp_path, media, monkeypatch):
             thread.join(20)
             worker.join(20)
             assert not worker.is_alive() and not thread.is_alive()
+
+
+def test_worker_exclusive(ready, monkeypatch, media):
+    import time
+    from studio import worker
+
+    c, db, id = ready
+    s = db.s.model_copy(update={"parallel": 2})
+    entered = threading.Event()
+    release = threading.Event()
+    note = threading.Event()
+    finish = threading.Event()
+    second = threading.Event()
+    stop = threading.Event()
+    events = []
+
+    def whisper(db, job, *a):
+        events.append("whisper")
+        if not entered.is_set():
+            entered.set()
+            release.wait(12)
+            events.append("released")
+        else:
+            second.set()
+
+    def generate(db, job, stop):
+        events.append("qwen")
+        note.set()
+        finish.wait(12)
+        events.append("unloaded")
+        notes.finish(db, job["id"], "completed", markdown="Тест")
+
+    monkeypatch.setattr(worker, "process", whisper)
+    monkeypatch.setattr(notes, "generate", generate)
+    upload(c, media, lang="en")
+    thread = threading.Thread(target=worker.serve, args=(s, stop))
+    thread.start()
+    try:
+        assert entered.wait(8)
+        notes.request_notes(db, id, 0, "9B")
+        time.sleep(0.6)
+        assert not note.is_set()
+        release.set()
+        assert note.wait(8)
+        upload(c, media, lang="de")
+        time.sleep(0.6)
+        assert not second.is_set()
+        finish.set()
+        assert second.wait(8)
+        assert events == ["whisper", "released", "qwen", "unloaded", "whisper"]
+    finally:
+        release.set()
+        finish.set()
+        stop.set()
+        thread.join(12)
+
+
+def test_long_lecture_source_coverage(monkeypatch):
+    from studio import lesson
+
+    segments = [
+        dict(
+            start_ms=i * 6000,
+            end_ms=(i + 1) * 6000,
+            text=f"Определение величины {i}. Пример: измерение {i}. Задание: найти {i}.",
+        )
+        for i in range(1200)
+    ]
+    monkeypatch.setattr(lesson, "infer", lambda *args: "Topic: Лишнее утверждение\n1D 2E 3T")
+    parts = [
+        (a, b, *lesson.study_part(None, None, text, None, None, 1))
+        for a, b, text in lesson.split_source(segments)
+    ]
+    md = lesson.compose(parts)
+    assert len(parts) > 20 and "## Содержание" in md and "Лишнее утверждение" not in md
+    assert all(f"Задание: найти {i}." in md for i in range(1200))
+    assert "02:00:00.000" in md
+
+
+def test_note_model_acceptance(tmp_path, media):
+    import os
+    import json
+    import time
+    from studio.config import settings
+    from studio.api import create_app
+    from fastapi.testclient import TestClient
+    from studio.worker import serve
+
+    selected = os.getenv("STUDIO_NOTE_TEST_MODEL")
+    if not selected:
+        pytest.skip("Set STUDIO_NOTE_TEST_MODEL=9B or 4B to run local inference")
+    s = settings().model_copy(update={"data": tmp_path / "data"})
+    source = [
+        "Скорость — это путь за единицу времени. Формула v = s / t. Пример: 120 км за 2 часа, получаем 60 км/ч. Задание: найти время для 180 км при той же скорости.",
+        "Плотность — масса единицы объёма. Формула ρ = m / V. Пример: 200 граммов на 50 кубических сантиметров дают 4 грамма на кубический сантиметр. Задание: найти массу 10 кубических сантиметров.",
+        "Работа постоянной силы вдоль перемещения равна произведению силы на путь. A = F s. Пример: 5 Н на пути 3 м дают 15 Дж. Задание: вычислить работу для 7 Н и 4 м.",
+    ]
+    with TestClient(create_app(s), base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50001)) as c:
+        c.headers["X-Studio-Token"] = c.get("/api/v1/session").json()["token"]
+        id = upload(c, media).json()["id"]
+        db = c.app.state.db
+        result = {
+            "segments": [
+                dict(start_ms=i * 1800000, end_ms=i * 1800000 + 25000, text=t)
+                for i, t in enumerate(source)
+            ]
+        }
+        db.change(
+            "UPDATE jobs SET state='completed',ended=:now,result=:result WHERE id=:id",
+            now=time.time(),
+            id=id,
+            result=json.dumps(result),
+        )
+        stop = threading.Event()
+        worker = threading.Thread(target=serve, args=(s, stop))
+        worker.start()
+        try:
+            path = f"/api/v1/jobs/{id}/notes"
+            start = time.monotonic()
+            assert c.post(path + "?revision=0&model=" + selected).is_success
+            while time.monotonic() - start < 1200:
+                item = c.get(path).json()
+                if item["state"] == "completed":
+                    break
+                assert item["state"] in ("queued", "generating"), item.get("error")
+                time.sleep(0.4)
+            else:
+                pytest.fail("generation timeout")
+            print(selected, round(time.monotonic() - start, 1), "s")
+            md = c.get(path + ".md").text
+            assert item["total"] == item["done"] == 3
+            assert c.get(f"/api/v1/jobs/{id}").json()["result"] == result
+            assert all(
+                x in md
+                for x in [
+                    "00:00:00",
+                    "00:30:00",
+                    "01:00:00",
+                    "v = s / t",
+                    "ρ = m / V",
+                    "A = F s",
+                    "60 км/ч",
+                    "4 грамма",
+                    "15 Дж",
+                ]
+            )
+            assert all(t.split("Задание:")[1] in md for t in source)
+            assert not any(x in md for x in ["1000", "узлы", "3 часа", "отрицательна", "косинус"])
+        finally:
+            stop.set()
+            worker.join(30)

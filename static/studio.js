@@ -1252,7 +1252,7 @@ $("system").onclick = () =>
     ]);
   });
 window.onbeforeunload = (e) => {
-  if (dirty) {
+  if (dirty || (!$("noteDraft").hidden && $("noteDraft").value !== noteInfo?.markdown)) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -1281,7 +1281,7 @@ function readNote(markdown) {
   target.replaceChildren();
   let fence = false;
   for (const line of markdown.split("\n")) {
-    if (line.startsWith("```")) {
+    if (line.startsWith("```") || line.startsWith("~~~~")) {
       fence = !fence;
       continue;
     }
