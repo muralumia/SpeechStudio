@@ -207,8 +207,18 @@
               ></button>
             </div>
             <div id="segments" aria-label="Сегменты"></div>
+            <div id="waitingMovie" hidden role="status">Готовим копию для браузера… <button id="stopPreview">Остановить</button></div>
+            <section id="cinema" aria-label="Воспроизведение">
+              <div id="picture" hidden>
+                <video id="player" playsinline preload="metadata" title="Нажмите для паузы или удерживайте для 2×"></video>
+                <div id="screenTools">
+                  <button id="subtitles" aria-label="Субтитры" title="Субтитры" aria-pressed="false">CC</button>
+                  <span id="fast" hidden>2×</span>
+                  <button id="expand" aria-label="Полный экран" title="Полный экран">⛶</button>
+                </div>
+                <div id="caption" dir="auto"></div>
+              </div>
             <div id="playerBar" class="row">
-              <audio id="player" preload="metadata"></audio>
               <button class="filled icon" id="play" aria-label="Слушать" data-i="play"></button>
               <span id="position">0:00</span
               ><input
@@ -252,6 +262,7 @@
                 <option value="2">2×</option>
               </select>
             </div>
+            </section>
             <div class="bar row">
               <button
                 id="save"
@@ -363,6 +374,7 @@
             <input type="checkbox" id="permitted" required />Мне разрешено скачивать это видео
           </label>
         </form>
+        <video id="savedMovie" playsinline preload="metadata" controls hidden></video>
         <div id="videoState" role="status">
           <strong id="videoStage"></strong>
           <progress hidden id="videoWorking" aria-label="Выполняется загрузка"></progress>

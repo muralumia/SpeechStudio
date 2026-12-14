@@ -42,6 +42,7 @@ def test_compatibility_preview(client, tmp_path, ext):
     url = job + "/preview"
     assert c.post(url).status_code == 409
     process(db, db.claim(), threading.Event(), TestAdapter())
+    assert c.post(job + "/picture").json() == {"picture": True}
     before = db.get(id)
     assert c.post(url, headers={"X-Studio-Token": "bad"}).status_code == 403
     assert c.get(url).status_code == 404
@@ -51,4 +52,29 @@ def test_compatibility_preview(client, tmp_path, ext):
     assert b"V_VP8" in data and b"A_OPUS" in data
     assert db.get(id) == before and c.get(job + "/media").content == source
     assert c.delete(job).is_success and c.get(url).status_code == 404
+    assert not list((db.root / "preview-cache").iterdir())
+
+
+def test_audio_only_webm(client, tmp_path):
+    c, db = client
+    path = tmp_path / "voice.webm"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=1",
+            "-c:a",
+            "libopus",
+            str(path),
+        ],
+        check=True,
+    )
+    id = upload(c, path.read_bytes(), "voice.webm").json()["id"]
+    process(db, db.claim(), threading.Event(), TestAdapter())
+    assert c.post(f"/api/v1/jobs/{id}/picture").json() == {"picture": False}
     assert not list((db.root / "preview-cache").iterdir())

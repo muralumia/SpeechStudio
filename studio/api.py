@@ -363,6 +363,13 @@ def create_app(s=None, port=8765, expected_worker=None):
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
+    @app.post("/api/v1/jobs/{id}/picture")
+    def has_picture(id: str):
+        job = row(id)
+        if job["state"] != "completed":
+            raise HTTPException(409, "state_conflict")
+        return app.state.previews.has_picture(job)
+
     @app.post("/api/v1/jobs/{id}/preview")
     async def prepare_preview(id: str, request: Request):
         job = row(id)

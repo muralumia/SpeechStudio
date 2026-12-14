@@ -5,6 +5,8 @@ import shutil
 import threading
 import uuid
 
+from contextlib import contextmanager
+
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
@@ -22,6 +24,39 @@ class Previews:
         self.folder = None
         self.abort = threading.Event()
         self.active = None
+
+    @contextmanager
+    def scan_folder(self):
+        folder = self.root / ("session-" + uuid.uuid4().hex)
+        folder.mkdir(mode=0o700)
+        try:
+            yield folder
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def has_picture(self, job):
+        # A WebM received from an audio-only import needs no conversion.
+        if not self.lock.acquire(blocking=False):
+            raise HTTPException(409, "preview_busy")
+        try:
+            with self.scan_folder() as folder:
+                args = [
+                    "ffprobe",
+                    *media_options(job["name"]),
+                    "-select_streams",
+                    "V:0",
+                    "-show_entries",
+                    "stream=index",
+                    "-of",
+                    "csv=p=0",
+                    self.db.path(job["id"]),
+                ]
+                code, data, *_ = run_tool(args, folder, lambda: None, 45)
+                return {"picture": not code and bool(data.strip())}
+        except (Failure, OSError) as exc:
+            raise HTTPException(422, "preview_failed") from exc
+        finally:
+            self.lock.release()
 
     def discard(self, id=None):
         if id is None or id == self.active:

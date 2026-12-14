@@ -12,6 +12,9 @@ const states = {
   interrupted: "Прервано",
 };
 const errors = {
+  preview_busy: "Уже готовится видео. Повторно откройте запись чуть позже.",
+  preview_size: "Копия превышает лимит размера файла.",
+  preview_failed: "Не удалось подготовить видео. Проверьте FFmpeg с libvpx и libopus.",
   notes_conflict:
     "Запись изменилась или задание уже запущено. Скопируйте правки и обновите страницу.",
   notes_missing: "Установите llama.cpp и выбранную модель через InstallNotes.ps1.",
@@ -493,6 +496,8 @@ function renderVideo(job) {
   )
     notify(videoStages[job.state]);
   videoJob = job;
+  if (ready) showMovie();
+  else detachMovie();
 }
 async function videoRequest(path = "video", options) {
   if (videoPending && !options) return;
@@ -515,6 +520,7 @@ async function videoRequest(path = "video", options) {
   }
 }
 function sourceMode(link) {
+  if (link) detachMovie();
   $("videoPane").hidden = link;
   $("linkPane").hidden = !link;
   $("linkMode").setAttribute("aria-pressed", String(link));
@@ -531,11 +537,13 @@ $("videos").onclick = () => {
       $("saveVideo").hidden,
   );
   $("videoDialog").showModal();
+  showMovie();
 };
 $("fromLink").onclick = () => {
   $("add").close();
   sourceMode(true);
   $("videoDialog").showModal();
+  showMovie();
 };
 $("linkLang").replaceChildren(...Array.from($("lang").options, (opt) => opt.cloneNode(true)));
 const linkStages = {
@@ -692,11 +700,125 @@ $("clearVideo").onclick = () =>
         "Удалить",
       ))
     ) {
+      detachMovie();
       $("videoForm").reset();
       await videoRequest("video/" + id, { method: "DELETE" });
     }
   });
 const audio = $("player");
+const screenBox = $("cinema"), frame = $("picture");
+let conversion, accelerated = false, pressTimer, downAt;
+function releaseFast() {
+  clearTimeout(pressTimer);
+  downAt = null;
+  if (accelerated) audio.playbackRate = Number($("speed").value);
+  accelerated = false;
+  $("fast").hidden = true;
+}
+function resetPreview() {
+  releaseFast();
+  conversion?.abort();
+  conversion = null;
+  frame.hidden = true;
+  $("caption").textContent = "";
+  $("waitingMovie").hidden = true;
+  if (document.fullscreenElement === screenBox) document.exitFullscreen().catch(() => {});
+}
+function previewError(message) {
+  frame.hidden = $("playerBar").hidden = true;
+  $("waitingMovie").hidden = true;
+  show("playhint", message + " Текст и экспорт доступны.");
+  $("playhint").hidden = false;
+}
+async function inspectPicture(job) {
+  try {
+    const result = await api("jobs/" + job.id + "/picture", { method: "POST" });
+    if (result.picture && job === current && !conversion) compatibility(job);
+  } catch (e) {
+    if (job === current) notify(e.message);
+  }
+}
+async function compatibility(job) {
+  if (job !== current || conversion) return;
+  const ctrl = conversion = new AbortController();
+  $("waitingMovie").hidden = false;
+  $("playerBar").hidden = frame.hidden = true;
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  const path = "jobs/" + job.id + "/preview";
+  try {
+    await api(path, { method: "POST", signal: ctrl.signal });
+    if (ctrl.signal.aborted || job !== current) return;
+    $("waitingMovie").hidden = true;
+    $("playerBar").hidden = false;
+    audio.src = "/api/v1/" + path;
+  } catch (e) {
+    if (!ctrl.signal.aborted && job === current) previewError(e.message);
+  }
+}
+$("stopPreview").onclick = () => {
+  conversion?.abort();
+  previewError("Подготовка остановлена.");
+};
+function paintCaption() {
+  const enabled = $("subtitles").getAttribute("aria-pressed") === "true";
+  $("caption").textContent = enabled ? active?.querySelector("textarea")?.value || "" : "";
+}
+$("subtitles").onclick = (e) => {
+  const button = e.currentTarget;
+  button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+  paintCaption();
+};
+$("expand").hidden = !document.fullscreenEnabled;
+$("expand").onclick = () => safe(() => document.fullscreenElement
+  ? document.exitFullscreen() : screenBox.requestFullscreen());
+document.addEventListener("fullscreenchange", () => {
+  const expanded = document.fullscreenElement === screenBox;
+  $("expand").setAttribute("aria-label", expanded ? "Выйти из полного экрана" : "Полный экран");
+  $("expand").textContent = expanded ? "↙" : "⛶";
+  releaseFast();
+});
+audio.onpointerdown = e => {
+  if (e.button || !e.isPrimary) return;
+  audio.setPointerCapture(e.pointerId);
+  downAt = [e.clientX, e.clientY];
+  pressTimer = setTimeout(() => {
+    if (audio.paused) return;
+    audio.playbackRate = 2;
+    accelerated = true;
+    $("fast").hidden = false;
+  }, 340);
+};
+audio.onpointerup = e => {
+  if (!e.isPrimary) return;
+  const tap = downAt && !accelerated && Math.hypot(e.clientX-downAt[0], e.clientY-downAt[1]) < 12;
+  releaseFast();
+  if (tap) $("play").click();
+};
+audio.oncontextmenu = e => e.preventDefault();
+audio.onpointercancel = audio.onlostpointercapture = releaseFast;
+window.addEventListener("blur", releaseFast);
+document.addEventListener("visibilitychange", releaseFast);
+const savedMovie = $("savedMovie");
+function detachMovie() {
+  savedMovie.pause();
+  savedMovie.removeAttribute("src");
+  savedMovie.load();
+  savedMovie.hidden = true;
+}
+function showMovie() {
+  if (videoJob.state !== "completed" || !$("videoDialog").open || $("videoPane").hidden) return;
+  const path = "/api/v1/video/" + videoJob.id + "/file";
+  if (savedMovie.getAttribute("src") !== path) savedMovie.src = path;
+  savedMovie.hidden = false;
+}
+savedMovie.onplay = () => audio.pause();
+savedMovie.onerror = () => {
+  if (savedMovie.getAttribute("src")) show("videoHelp", "Браузер не воспроизводит этот MP4. Его можно сохранить.");
+};
+$("videoDialog").addEventListener("close", detachMovie);
+
 // The hover preview and the pinned control share one hit area, including the gap.
 const volumeControl = $("volumeControl");
 const volumeButton = $("volume");
@@ -821,6 +943,7 @@ function draw() {
         : "",
   );
   $("remove").hidden = !terminal.has(j.state);
+  resetPreview();
   audio.pause();
   stopTracking();
   hideVolume();
@@ -851,7 +974,8 @@ function draw() {
   }
   $("playerBar").hidden = false;
   $("playhint").hidden = true;
-  audio.src = "/api/v1/jobs/" + j.id + "/media";
+  if (j.track || /\.(mkv|avi|mov)$/i.test(j.name)) compatibility(j);
+  else audio.src = "/api/v1/jobs/" + j.id + "/media";
   audio.playbackRate = Number($("speed").value);
   show("position", "00:00");
   show("total", clock(j.duration));
@@ -932,6 +1056,7 @@ $("remove").onclick = () =>
       current = null;
       dirty = false;
       document.body.classList.remove("viewing");
+      resetPreview();
       audio.pause();
       stopTracking();
       hideVolume();
@@ -969,6 +1094,7 @@ function syncCue() {
   active?.classList.remove("playing");
   active?.removeAttribute("aria-current");
   active = row;
+  paintCaption();
   active?.classList.add("playing");
   active?.setAttribute("aria-current", "time");
 }
@@ -986,6 +1112,7 @@ audio.onplay = () => {
   tickCue();
 };
 audio.onpause = () => {
+  releaseFast();
   playing(false);
   stopTracking();
   syncCue();
@@ -1000,10 +1127,15 @@ audio.onerror = () => {
   if (!audio.getAttribute("src")) return;
   stopTracking();
   hideVolume();
-  $("playhint").hidden = false;
-  $("playerBar").hidden = true;
+  if (!conversion) compatibility(current);
+  else previewError("Браузер не воспроизводит этот файл.");
 };
 audio.onloadedmetadata = () => {
+  if (!audio.getAttribute("src")) return;
+  if (!audio.videoWidth && !conversion && /\.(mp4|webm)$/i.test(current?.name))
+    inspectPicture(current);
+  frame.hidden = !audio.videoWidth;
+  syncCue();
   if (Number.isFinite(audio.duration)) {
     $("seek").max = audio.duration;
     show("total", clock(audio.duration));
@@ -1117,6 +1249,7 @@ function syncEdits(target = null) {
     if (changed) changes.add(el);
     else changes.delete(el);
   }
+  paintCaption();
   dirty = changes.size > 0;
   $("save").disabled = !dirty || saving;
   $("undo").disabled = !dirty || saving;

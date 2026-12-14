@@ -247,6 +247,8 @@ def test_download_browser(tmp_path, tracks):
                 page.reload()
                 loc("#videos").click()
                 expect(loc("#saveVideo")).to_be_visible(timeout=15000)
+                expect(loc("#savedMovie")).to_be_visible()
+                expect(loc("#savedMovie")).to_have_js_property("videoWidth", 160)
                 with page.expect_download() as get:
                     loc("#saveVideo").click()
                 assert get.value.suggested_filename == "YouTube-" + ID + ".mp4"

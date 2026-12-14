@@ -24,6 +24,27 @@ def seed(s, media):
     with wave.open(str(sample), "wb") as audio:
         audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
         audio.writeframes(bytes(42 * 8000 * 2))
+    film = s.data.parent / "clip.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x180:r=4:duration=42",
+            "-i",
+            str(sample),
+            "-c:v",
+            "ffv1",
+            "-c:a",
+            "flac",
+            str(film),
+        ],
+        check=True,
+    )
     db = Store(s)
     texts = [
         "Сегодня мы поговорим о том, как устроено внимание и почему иногда нам сложно сосредоточиться.",
@@ -50,6 +71,8 @@ def seed(s, media):
             name = names[i] if i < len(names) else f"Семинар {i}.wav"
             state = "failed" if i == 2 else "completed"
             content = sample.read_bytes() if i in (0, 60) else media
+            if i == 3:
+                content = film.read_bytes()
             db.path(ident).write_bytes(content)
             db.change(
                 """INSERT INTO jobs (id,name,fingerprint,lang,track,bytes,state,created,updated,
@@ -65,6 +88,53 @@ def seed(s, media):
             )
     finally:
         db.close()
+
+
+def check_movie(page, shot):
+    loc = page.locator
+    expect(loc("#picture")).to_be_hidden()
+    loc(".jobrow").nth(3).click()
+    expect(loc("#picture")).to_be_visible(timeout=15000)
+    video = loc("#player")
+    expect(video).to_have_js_property("videoWidth", 320)
+    expect(loc("#caption")).to_be_hidden()
+    loc("#subtitles").click()
+    expect(loc("#caption")).to_contain_text("Сегодня")
+    loc("#speed").select_option("1.5")
+    loc(".seg button").nth(1).click()
+    expect(loc("#caption")).to_contain_text("пример")
+    video.hover()
+    page.mouse.down()
+    expect(video).to_have_js_property("playbackRate", 2)
+    page.mouse.up()
+    expect(video).to_have_js_property("playbackRate", 1.5)
+    loc("#play").click()
+    expect(video).to_have_js_property("paused", True)
+    loc("#segments textarea").nth(1).fill("Тест <b>без HTML</b>")
+    expect(loc("#caption")).to_have_text("Тест <b>без HTML</b>")
+    assert loc("#caption b").count() == 0
+    shot("picture")
+    loc("#expand").click()
+    expect(loc("#cinema:fullscreen")).to_have_count(1)
+    expect(loc("#caption")).to_be_visible()
+    loc("#expand").click()
+    expect(loc("#cinema:fullscreen")).to_have_count(0)
+    loc("#undo").click()
+    loc("#accept").click()
+    expect(loc("#caption")).to_contain_text("пример")
+    video.evaluate("v=>{v.currentTime=34}")
+    expect(loc("#caption")).to_be_hidden()
+    video.evaluate("v=>{v.currentTime=36}")
+    expect(loc("#caption")).to_contain_text("три звука")
+    loc("#subtitles").click()
+    expect(loc("#caption")).to_be_hidden()
+    page.set_viewport_size({"width": 375, "height": 740})
+    assert loc("#editor").evaluate("e=>e.scrollWidth<=e.clientWidth")
+    shot("picture375")
+    page.set_viewport_size({"width": 1280, "height": 820})
+    loc("#speed").select_option("1")
+    loc(".jobrow").first.click()
+    expect(loc("#picture")).to_be_hidden()
 
 
 def check_volume(page, shot):
@@ -317,6 +387,7 @@ def test_studio_ui(tmp_path, media):
             check_volume(page, shot)
             check_playback(page, shot)
             check_touch(browser, url)
+            check_movie(page, shot)
             loc("#next").click()
             expect(loc("#count")).to_have_text("51–61")
             loc("#prev").click()
