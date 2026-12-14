@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
+from . import notes, lesson
+from .adapters import Failure
 from .config import ROOT, Language, settings
 from .downloads import Downloads
 from .export import MIME, export
@@ -57,7 +59,7 @@ def create_app(s=None, port=8765, expected_worker=None):
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.3.0",
+        version="1.4.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -288,6 +290,50 @@ def create_app(s=None, port=8765, expected_worker=None):
             export(json.loads(job["result"]), fmt, times),
             media_type=MIME[fmt],
             headers={"Content-Disposition": f'attachment; filename="transcript-{id[:8]}.{fmt}"'},
+        )
+
+    @app.get("/api/v1/jobs/{id}/notes")
+    def note_status(id: str):
+        job = row(id)
+        info = db().one("SELECT * FROM notes WHERE id=:id", id=id) or {"state": "idle"}
+        info["stale"] = bool(info.get("markdown") and info.get("saved_revision") != job["revision"])
+        info["default"] = s.note_default
+        info["available"] = [
+            key for key, path in s.note_models.items() if path.is_file() and shutil.which(s.llama)
+        ]
+        info["backend"] = s.backend
+        return info
+
+    @app.post("/api/v1/jobs/{id}/notes", status_code=202)
+    def start_note(id: str, revision: int = Query(ge=0), model: Literal["4B", "9B"] | None = None):
+        job = row(id)
+        if job["state"] != "completed" or job["revision"] != revision:
+            raise HTTPException(409, "notes_conflict")
+        size = model or s.note_default
+        try:
+            lesson.paths(s, size)
+        except Failure as exc:
+            raise HTTPException(503, "notes_missing") from exc
+        notes.request_notes(db(), id, revision, size)
+        return {"accepted": True}
+
+    @app.post("/api/v1/jobs/{id}/notes/cancel")
+    def cancel_note(id: str):
+        row(id)
+        notes.cancel_notes(db(), id)
+        return {"accepted": True}
+
+    @app.get("/api/v1/jobs/{id}/notes.md")
+    def download_note(id: str):
+        row(id)
+        result = db().one("SELECT markdown,saved_revision FROM notes WHERE id=:id", id=id)
+        if not result or not result["markdown"]:
+            raise HTTPException(404, "notes_empty")
+        filename = f"notes-{id[:8]}-r{result['saved_revision']}.md"
+        return Response(
+            result["markdown"],
+            media_type=MIME["md"],
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
     @app.get("/api/v1/jobs/{id}/media")

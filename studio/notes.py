@@ -1,10 +1,16 @@
 """Notes are separate from the transcript and refer to its saved revision."""
 
 import time
+import tempfile
+import logging
+import json
+from pathlib import Path
 
 from fastapi import HTTPException
 
-from .adapters import Failure
+from . import lesson
+from .service import room
+from .adapters import Failure, Cancelled, Interrupted
 
 
 def request_notes(db, id, revision, model):
@@ -71,4 +77,78 @@ def finish(db, id, state, error=None, markdown=None):
         id=id,
         state=state,
         error=error,
+    )
+
+
+def generate(db, item, stop):
+    id = item["id"]
+    s = db.s
+    deadline = time.monotonic() + s.timeout_seconds
+    logger = logging.getLogger("studio.worker")
+
+    def check():
+        if stop.is_set():
+            raise Interrupted()
+        state = db.one(
+            """SELECT n.cancel,j.revision FROM notes n JOIN jobs j ON j.id=n.id
+            WHERE n.id=:id AND n.state='generating'""",
+            id=id,
+        )
+        if not state or state["cancel"]:
+            raise Cancelled()
+        if state["revision"] != item["revision"]:
+            raise Failure("notes_changed")
+        if time.monotonic() > deadline:
+            raise Failure("timeout")
+        if not room(s):
+            raise Failure("disk_reserve")
+
+    error = None
+    markdown = None
+    try:
+        check()
+        source = db.get(id)
+        if not source or source["revision"] != item["revision"]:
+            raise Failure("notes_changed")
+        windows = list(lesson.split_source(json.loads(source["result"])["segments"]))
+        if not windows:
+            raise Failure("notes_empty")
+        if len(windows) > 512:
+            raise Failure("notes_limit")
+        work = db.root / "work"
+        work.mkdir(exist_ok=True)
+        parts = []
+        with tempfile.TemporaryDirectory(prefix=id + "-", dir=work) as tmp:
+            for index, (start, end, text) in enumerate(windows):
+                check()
+                db.change(
+                    "UPDATE notes SET done=:n,total=:total WHERE id=:id",
+                    id=id,
+                    n=index,
+                    total=len(windows),
+                )
+                result = lesson.study_part(
+                    s, item["model"], text, Path(tmp), check, deadline - time.monotonic()
+                )
+                parts.append((start, end, *result))
+        check()
+        markdown = lesson.compose(parts)
+        state = "completed"
+    except Cancelled:
+        state = "cancelled"
+    except Interrupted:
+        state = "interrupted"
+    except Exception as exc:
+        state = "failed"
+        error = str(exc) if isinstance(exc, Failure) else "notes_engine"
+    finish(db, id, state, error, markdown)
+    logger.info(
+        json.dumps(
+            {
+                "time": time.time(),
+                "job_id": id,
+                "stage": "notes",
+                "seconds": round(time.monotonic() - deadline + s.timeout_seconds, 2),
+            }
+        )
     )
