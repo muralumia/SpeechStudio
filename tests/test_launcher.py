@@ -84,12 +84,113 @@ def test_unrelated_server_never_opens():
         assert not task.is_alive()
 
 
+def test_windows_exclusive_probe_closes_before_launch(monkeypatch):
+    events = []
+
+    class Probe:
+        def __enter__(self):
+            return self
+
+        def setsockopt(self, level, option, value):
+            events.append((level, option, value))
+
+        def bind(self, address):
+            events.append(address)
+
+        def __exit__(self, *args):
+            events.append("closed")
+
+    fake = SimpleNamespace(
+        AF_INET=socket.AF_INET,
+        SOCK_STREAM=socket.SOCK_STREAM,
+        SOL_SOCKET=socket.SOL_SOCKET,
+        SO_EXCLUSIVEADDRUSE=object(),
+        socket=lambda family, kind: Probe(),
+    )
+    monkeypatch.setattr(app, "socket", fake)
+    monkeypatch.setattr(app, "os", SimpleNamespace(name="nt"))
+    assert app.readiness(8765) is None
+    assert events == [(socket.SOL_SOCKET, fake.SO_EXCLUSIVEADDRUSE, 1), (app.HOST, 8765), "closed"]
+
+
+def test_windows_timeout_free_port_then_start(monkeypatch):
+    with socket.create_server((app.HOST, 0)) as sock:
+        port = sock.getsockname()[1]
+    events = []
+    child = SimpleNamespace(poll=lambda: None)
+
+    def connect(conn):
+        if "timeout" not in events:
+            events.append("timeout")
+            raise TimeoutError("timed out")
+        events.append("connected")
+
+    def start(chosen):
+        assert chosen == port
+        events.append("spawn")
+        return child
+
+    ready = SimpleNamespace(
+        status=200,
+        getheader=lambda name: "local",
+        read=lambda size: json.dumps(dict.fromkeys(app.REQUIRED, True)).encode(),
+    )
+    http = app.http.client.HTTPConnection
+    monkeypatch.setattr(http, "connect", connect)
+    monkeypatch.setattr(http, "request", lambda *args: None)
+    monkeypatch.setattr(http, "getresponse", lambda conn: ready)
+    monkeypatch.setattr(app, "preflight", lambda: events.append("check"))
+    monkeypatch.setattr(app, "spawn", start)
+    assert app.ensure(port, 3) is child
+    assert events == ["check", "spawn", "timeout", "connected"]
+
+
+@pytest.mark.parametrize("listening", [False, True])
+def test_connect_timeout_never_overrides_busy_port(monkeypatch, listening):
+    def timeout(conn):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(app.http.client.HTTPConnection, "connect", timeout)
+    monkeypatch.setattr(app, "preflight", lambda: pytest.fail("busy port"))
+    monkeypatch.setattr(app, "spawn", lambda _: pytest.fail("occupied port"))
+    with socket.socket() as owner:
+        owner.bind((app.HOST, 0))
+        if listening:
+            owner.listen()
+        port = owner.getsockname()[1]
+        with pytest.raises(app.LaunchError, match=str(port)):
+            app.ensure(port, 1)
+
+
+def test_port_taken_during_preflight(monkeypatch):
+    with socket.socket() as owner:
+        with socket.create_server((app.HOST, 0)) as free:
+            address = free.getsockname()
+        monkeypatch.setattr(app, "preflight", lambda: owner.bind(address))
+        monkeypatch.setattr(app, "spawn", lambda _: pytest.fail("port taken during preflight"))
+        with pytest.raises(app.LaunchError, match=str(address[1])):
+            app.ensure(address[1], 3)
+
+
+def test_http_read_timeout_is_not_a_free_port(monkeypatch):
+    def timeout(conn):
+        assert conn.sock is not None
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(app.http.client.HTTPConnection, "getresponse", timeout)
+    monkeypatch.setattr(app, "spawn", lambda _: pytest.fail("silent server"))
+    with socket.create_server((app.HOST, 0)) as owner:
+        port = owner.getsockname()[1]
+        with pytest.raises(app.LaunchError, match=str(port)):
+            app.ensure(port, 1)
+
+
 def test_wait_timeout_and_child_exit(monkeypatch):
-    monkeypatch.setattr(app, "readiness", lambda _: ["worker"])
+    monkeypatch.setattr(app, "readiness", lambda _, **kwargs: ["worker"])
     monkeypatch.setattr(app, "spawn", lambda _: pytest.fail("duplicate"))
     with pytest.raises(app.LaunchError, match="обработчик"):
         app.ensure(8765, 0)
-    monkeypatch.setattr(app, "readiness", lambda _: None)
+    monkeypatch.setattr(app, "readiness", lambda _, **kwargs: None)
     monkeypatch.setattr(app, "preflight", lambda: None)
     monkeypatch.setattr(app, "spawn", lambda _: SimpleNamespace(poll=lambda: 1))
     with pytest.raises(app.LaunchError, match="завершил"):

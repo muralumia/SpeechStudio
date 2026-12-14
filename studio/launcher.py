@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -29,10 +30,31 @@ class LaunchError(Exception):
     pass
 
 
-def readiness(port):
-    """None means connection refused. Never follow a redirect or use a system proxy."""
+def _can_bind(port):
+    # A Windows loopback connect can time out even on an unused port.
+    # Never enable address reuse or hold the probe while the child starts.
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            if os.name == "nt":
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.bind((HOST, port))
+        return True
+    except OSError:
+        return False
+
+
+def readiness(port, *, starting=False):
+    """Probe availability before launch. Once spawned, only poll the child over HTTP."""
+    if not starting and _can_bind(port):
+        return None
     conn = http.client.HTTPConnection(HOST, port, timeout=1.5)
     try:
+        try:
+            conn.connect()
+        except (ConnectionRefusedError, TimeoutError):
+            if starting:
+                return None
+            raise
         conn.request("GET", "/api/v1/ready")
         resp = conn.getresponse()
         if resp.status in (200, 503) and resp.getheader("X-SpeechStudio") == "local":
@@ -45,8 +67,6 @@ def readiness(port):
                 missing = sorted(k for k in REQUIRED if not checks[k])
                 if (resp.status == 200) == (not missing):
                     return missing
-    except ConnectionRefusedError:
-        return None
     except (OSError, ValueError, http.client.HTTPException):
         pass
     finally:
@@ -148,7 +168,7 @@ def ensure(port, timeout):
                 f"Не готово за {timeout} с — {names}. Повторите запуск. Если ошибка повторится, выберите «Остановить SpeechStudio»."
             )
         time.sleep(0.25)
-        missing = readiness(port)
+        missing = readiness(port, starting=proc is not None)
     return proc
 
 
