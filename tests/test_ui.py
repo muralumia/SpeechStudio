@@ -384,6 +384,11 @@ def test_studio_ui(tmp_path, media):
             page.reload()
             expect(loc("#name")).to_have_text("Как работает внимание.wav")
             shot("editor")
+            loc("#system").click()
+            expect(loc("#metrics")).to_contain_text(
+                page.request.get(url + "/api/v1/openapi.json").json()["info"]["version"]
+            )
+            page.keyboard.press("Escape")
             check_volume(page, shot)
             check_playback(page, shot)
             check_touch(browser, url)

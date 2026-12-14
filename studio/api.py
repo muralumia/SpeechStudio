@@ -165,6 +165,7 @@ def create_app(s=None, port=8765, expected_worker=None):
     def system():
         return {
             **status(),
+            "version": app.version,
             "backend": s.backend,
             "gpu": s.gpu,
             "model_name": s.model.name,

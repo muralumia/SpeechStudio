@@ -1371,7 +1371,7 @@ $("system").onclick = () =>
   safe(async () => {
     const s = await api("system");
     report("Система", [
-      ["SpeechStudio", "1.1.1"],
+      ["SpeechStudio", s.version],
       ["Обработчик", s.worker ? "Работает" : "Остановлен"],
       ["Запрошенный режим", s.backend],
       ["Индекс Vulkan", s.gpu],
