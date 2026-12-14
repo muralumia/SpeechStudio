@@ -45,7 +45,7 @@ def test_backup_before_upgrade_preserves_old_schema_and_restores(client, media, 
     assert (db.root / "jobs.sqlite3").read_bytes() == before
     restored = Store(db.s.model_copy(update={"data": dest}))
     try:
-        assert schema(dest)[0] == "0002"
+        assert schema(dest)[0] == "0003"
         assert restored.path(ident).read_bytes() == media
         process(restored, restored.claim(), threading.Event(), TestAdapter())
         assert restored.get(ident)["state"] == "completed"

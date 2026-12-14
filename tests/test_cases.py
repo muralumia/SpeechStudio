@@ -405,7 +405,7 @@ def test_migration_failure_rolls_back_ddl(tmp_path, monkeypatch):
             is None
         )
     db = Store(s)
-    assert db.one("SELECT version_num FROM alembic_version")["version_num"] == "0002"
+    assert db.one("SELECT version_num FROM alembic_version")["version_num"] == "0003"
     db.close()
 
 
