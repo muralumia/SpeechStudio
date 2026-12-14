@@ -1514,3 +1514,104 @@ dd {
     border: 1px solid ButtonText;
   }
 }
+
+#videos {
+  position: relative;
+}
+#videos.working::after,
+#videos.available::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+#videos.available::after {
+  background: var(--ok);
+}
+#videoDialog p {
+  color: var(--muted);
+  font-size: 14px;
+}
+#videoForm .videoUrl {
+  display: grid;
+  gap: 6px;
+  margin: 20px 0 12px;
+  font-size: 14px;
+  font-weight: 550;
+}
+#videoLink {
+  background: var(--low);
+  color: var(--ink);
+  border: 1px solid var(--outline);
+  border-radius: 14px;
+  padding: 14px 12px;
+  font-weight: 400;
+  font-size: 16px;
+}
+#videoForm .quality {
+  justify-content: space-between;
+}
+#videoHeight {
+  padding: 8px 14px;
+  border-radius: 20px;
+  border: 0;
+  background: var(--container);
+  color: var(--strong);
+}
+#videoForm .permission {
+  gap: 10px;
+  margin-top: 16px;
+  min-height: 42px;
+  cursor: pointer;
+}
+#permitted {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+#videoState {
+  margin-top: 12px;
+}
+#videoState strong:not(:empty) {
+  display: block;
+  margin: 8px 0;
+}
+#videoWorking {
+  width: 100%;
+  margin: 8px 0 14px;
+}
+#videoDialog .end {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#saveVideo {
+  border-radius: 12px 24px 24px 12px;
+}
+@media (max-width: 850px) {
+  #videos span {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  header .brand {
+    font-size: 16px;
+    gap: 5px;
+  }
+  header .logo {
+    display: none;
+  }
+  header button {
+    width: 40px;
+  }
+  #videoDialog {
+    padding: 20px;
+  }
+  #videoTitle {
+    font-size: 20px;
+  }
+}

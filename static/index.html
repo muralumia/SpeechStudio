@@ -15,6 +15,14 @@
         <button id="system" class="soft" aria-label="Система" title="Система">
           <i data-i="tune"></i><span>Система</span>
         </button>
+        <button
+          id="videos"
+          class="tonal"
+          title="Скачать видео с YouTube"
+          aria-label="Скачать видео с YouTube"
+        >
+          <i data-i="video"></i><span>Скачать видео</span>
+        </button>
         <button id="new" class="filled" aria-label="Добавить файлы">
           <i data-i="plus"></i><span>Добавить файлы</span>
         </button>
@@ -271,6 +279,50 @@
     </main>
     <div id="notice" role="status"></div>
     <div id="dropOverlay" hidden>Перетащите файлы сюда</div>
+    <dialog id="videoDialog" aria-labelledby="videoTitle">
+      <div class="row heading">
+        <h2 id="videoTitle">Видео с YouTube</h2>
+        <button data-close class="icon" data-i="close" aria-label="Закрыть"></button>
+      </div>
+      <form id="videoForm">
+        <p>Один открытый ролик без расшифровки. Студия обратится к YouTube только после запуска.</p>
+        <label class="videoUrl"
+          >Ссылка на видео
+          <input
+            id="videoLink"
+            type="url"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://youtu.be/…"
+            maxlength="512"
+          />
+        </label>
+        <label class="row quality"
+          >MP4 со звуком
+          <select id="videoHeight" aria-label="Качество">
+            <option value="720">До 720p</option>
+            <option value="360">До 360p</option>
+          </select>
+        </label>
+        <label class="row permission">
+          <input type="checkbox" id="permitted" required />Мне разрешено скачивать это видео
+        </label>
+      </form>
+      <div id="videoState" role="status">
+        <strong id="videoStage"></strong>
+        <progress hidden id="videoWorking" aria-label="Выполняется загрузка"></progress>
+        <p id="videoHelp"></p>
+      </div>
+      <div class="row end">
+        <button id="stopVideo" hidden>Отменить</button>
+        <button id="clearVideo" hidden>Удалить копию</button>
+        <button type="submit" form="videoForm" id="startVideo" class="filled">
+          <i data-i="download"></i>Скачать видео
+        </button>
+        <a download id="saveVideo" class="filled" hidden><i data-i="download"></i>Сохранить MP4</a>
+      </div>
+    </dialog>
     <dialog id="add" aria-labelledby="addTitle">
       <div class="row heading">
         <h2 id="addTitle">Добавить записи</h2>

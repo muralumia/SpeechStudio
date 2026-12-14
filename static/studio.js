@@ -12,6 +12,17 @@ const states = {
   interrupted: "Прервано",
 };
 const errors = {
+  youtube_link: "Вставьте ссылку youtube.com/watch?v=… или youtu.be/… без плейлиста.",
+  youtube_network: "Не удалось связаться с YouTube. Проверьте интернет и повторите попытку.",
+  youtube_access:
+    "YouTube не предоставил доступ. Выберите доступное публичное видео без ограничений.",
+  video_format: "Нет подходящего MP4 со звуком. Попробуйте другое видео или качество.",
+  video_tools: "Проверьте установку yt-dlp, Deno и FFmpeg по инструкции 1.2.0.",
+  video_merge: "Не удалось собрать MP4. Проверьте FFmpeg и повторите загрузку.",
+  youtube_failed: "Скачать не удалось. Проверьте доступность видео и версию yt-dlp.",
+  video_io: "Проверьте свободное место и права на папку данных.",
+  video_busy: "Уже есть загрузка или файл сохраняется. Проверьте её состояние.",
+  video_missing: "Копия уже удалена. Обновите страницу.",
   invalid_name_or_extension: "Проверьте имя и формат файла.",
   empty_file: "В файле нет данных.",
   probe_unavailable: "Не найден FFprobe. Проверьте установку.",
@@ -412,6 +423,120 @@ async function selectJob(id, explicit = true) {
   if (explicit) openDetail();
   markSelected();
 }
+const videoStages = {
+  checking: "Проверяем доступ и форматы",
+  downloading: "Загружаем видео и звук",
+  merging: "Собираем MP4",
+  verifying: "Проверяем файл",
+  cancelling: "Отменяем загрузку",
+  cancelled: "Загрузка отменена",
+  failed: "Не удалось скачать видео",
+  completed: "MP4 готов к сохранению",
+};
+let videoJob = { state: "idle" },
+  videoVersion = 0,
+  videoTimeout,
+  videoPending = false;
+function renderVideo(job) {
+  const ready = job.state === "completed";
+  const running = !["idle", "failed", "completed", "cancelled"].includes(job.state);
+  const form = !running && !ready;
+  $("videoForm").hidden = $("startVideo").hidden = !form;
+  $("stopVideo").hidden = $("videoWorking").hidden = !running;
+  $("stopVideo").disabled = job.state === "cancelling";
+  $("clearVideo").hidden = $("saveVideo").hidden = !ready;
+  if (ready) $("saveVideo").href = "/api/v1/video/" + job.id + "/file";
+  else $("saveVideo").removeAttribute("href");
+  $("videos").classList.toggle("working", running);
+  $("videos").classList.toggle("available", ready);
+  $("videos").querySelector("span").textContent = ready
+    ? "MP4 готов"
+    : running
+      ? "Загрузка"
+      : "Скачать видео";
+  show("videoStage", videoStages[job.state] || "");
+  show(
+    "videoHelp",
+    ready
+      ? "Сохраните файл до остановки студии. Временную копию можно удалить после сохранения."
+      : running
+        ? "Окно можно закрыть. Оставьте студию запущенной."
+        : job.state === "failed"
+          ? errors[job.error] || errors.youtube_failed
+          : "",
+  );
+  if (job.state === "failed" && !$("videoLink").value && job.video) {
+    $("videoLink").value = "https://youtu.be/" + job.video;
+    $("videoHeight").value = String(job.height);
+  }
+  if (
+    job.id === videoJob.id &&
+    job.state !== videoJob.state &&
+    !$("videoDialog").open &&
+    (ready || job.state === "failed")
+  )
+    notify(videoStages[job.state]);
+  videoJob = job;
+}
+async function videoRequest(path = "video", options) {
+  if (videoPending && !options) return;
+  const version = ++videoVersion;
+  clearTimeout(videoTimeout);
+  if (options) videoPending = $("startVideo").disabled = true;
+  let retry = false;
+  try {
+    const job = await api(path, options);
+    if (version === videoVersion) renderVideo(job);
+  } catch (e) {
+    if (version !== videoVersion) return;
+    show("videoHelp", e.message);
+    retry = !options;
+    if (options && e.message === errors.video_busy) retry = true;
+  } finally {
+    if (options) videoPending = $("startVideo").disabled = false;
+    if (version === videoVersion && (retry || !$("videoWorking").hidden))
+      videoTimeout = setTimeout(() => videoRequest(), retry ? 3000 : 850);
+  }
+}
+$("videos").onclick = () => {
+  $("videoDialog").showModal();
+  videoRequest();
+};
+$("videoForm").onsubmit = (e) => {
+  e.preventDefault();
+  if (videoPending) return;
+  videoRequest("video", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: $("videoLink").value.trim(),
+      height: Number($("videoHeight").value),
+      permitted: $("permitted").checked,
+    }),
+  });
+};
+$("videoLink").oninput = () => {
+  $("permitted").checked = false;
+  show("videoHelp", "");
+};
+$("stopVideo").onclick = () => {
+  if (!videoPending) videoRequest("video/" + videoJob.id + "/cancel", { method: "POST" });
+};
+$("clearVideo").onclick = () =>
+  safe(async () => {
+    const id = videoJob.id;
+    if (
+      !videoPending &&
+      (await ask(
+        "Удалить временную копию?",
+        "Сохранённый через браузер MP4 останется на диске. Для новой загрузки освободите место в студии.",
+        "Удалить",
+      ))
+    ) {
+      $("videoForm").reset();
+      await videoRequest("video/" + id, { method: "DELETE" });
+    }
+  });
 const audio = $("player");
 // The hover preview and the pinned control share one hit area, including the gap.
 const volumeControl = $("volumeControl");
@@ -976,6 +1101,7 @@ async function poll() {
   try {
     if (!token) {
       token = (await api("session")).token;
+      videoRequest();
       const s = await api("system");
       show("limits", "До " + s.upload_mib + " МиБ на файл. Файлы загружаются по очереди.");
     }
