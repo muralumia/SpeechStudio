@@ -18,10 +18,10 @@
         <button
           id="videos"
           class="tonal"
-          title="Скачать видео с YouTube"
-          aria-label="Скачать видео с YouTube"
+          title="Расшифровка и скачивание с YouTube"
+          aria-label="YouTube"
         >
-          <i data-i="video"></i><span>Скачать видео</span>
+          <i data-i="video"></i><span>YouTube</span>
         </button>
         <button id="new" class="filled" aria-label="Добавить файлы">
           <i data-i="plus"></i><span>Добавить файлы</span>
@@ -281,53 +281,107 @@
     <div id="dropOverlay" hidden>Перетащите файлы сюда</div>
     <dialog id="videoDialog" aria-labelledby="videoTitle">
       <div class="row heading">
-        <h2 id="videoTitle">Видео с YouTube</h2>
+        <h2 id="videoTitle">YouTube</h2>
         <button data-close class="icon" data-i="close" aria-label="Закрыть"></button>
       </div>
-      <form id="videoForm">
-        <p>Один открытый ролик без расшифровки. Студия обратится к YouTube только после запуска.</p>
-        <label class="videoUrl"
-          >Ссылка на видео
-          <input
-            id="videoLink"
-            type="url"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="https://youtu.be/…"
-            maxlength="512"
-          />
-        </label>
-        <label class="row quality"
-          >MP4 со звуком
-          <select id="videoHeight" aria-label="Качество">
-            <option value="720">До 720p</option>
-            <option value="360">До 360p</option>
-          </select>
-        </label>
-        <label class="row permission">
-          <input type="checkbox" id="permitted" required />Мне разрешено скачивать это видео
-        </label>
-      </form>
-      <div id="videoState" role="status">
-        <strong id="videoStage"></strong>
-        <progress hidden id="videoWorking" aria-label="Выполняется загрузка"></progress>
-        <p id="videoHelp"></p>
+      <div class="sourceModes" role="group" aria-label="Действие со ссылкой">
+        <button id="videoMode" aria-pressed="true" aria-controls="videoPane">Скачать видео</button>
+        <button id="linkMode" aria-pressed="false" aria-controls="linkPane">Расшифровать</button>
       </div>
-      <div class="row end">
-        <button id="stopVideo" hidden>Отменить</button>
-        <button id="clearVideo" hidden>Удалить копию</button>
-        <button type="submit" form="videoForm" id="startVideo" class="filled">
-          <i data-i="download"></i>Скачать видео
-        </button>
-        <a download id="saveVideo" class="filled" hidden><i data-i="download"></i>Сохранить MP4</a>
-      </div>
+      <section id="videoPane">
+        <form id="videoForm">
+          <p>
+            Один открытый ролик без расшифровки. Студия обратится к YouTube только после запуска.
+          </p>
+          <label class="videoUrl"
+            >Ссылка на видео
+            <input
+              id="videoLink"
+              type="url"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://youtu.be/…"
+              maxlength="512"
+            />
+          </label>
+          <label class="row quality"
+            >MP4 со звуком
+            <select id="videoHeight" aria-label="Качество">
+              <option value="720">До 720p</option>
+              <option value="360">До 360p</option>
+            </select>
+          </label>
+          <label class="row permission">
+            <input type="checkbox" id="permitted" required />Мне разрешено скачивать это видео
+          </label>
+        </form>
+        <div id="videoState" role="status">
+          <strong id="videoStage"></strong>
+          <progress hidden id="videoWorking" aria-label="Выполняется загрузка"></progress>
+          <p id="videoHelp"></p>
+        </div>
+        <div class="row end">
+          <button id="stopVideo" hidden>Отменить</button>
+          <button id="clearVideo" hidden>Удалить копию</button>
+          <button type="submit" form="videoForm" id="startVideo" class="filled">
+            <i data-i="download"></i>Скачать видео
+          </button>
+          <a download id="saveVideo" class="filled" hidden
+            ><i data-i="download"></i>Сохранить MP4</a
+          >
+        </div>
+      </section>
+      <section id="linkPane" hidden>
+        <form id="linkForm">
+          <p>
+            Загрузим только звук, если есть отдельная дорожка. Иначе извлечём его из видео.
+            Распознавание пройдёт на этом компьютере.
+          </p>
+          <label class="videoUrl"
+            >Ссылка на видео
+            <input
+              id="linkUrl"
+              type="url"
+              placeholder="https://youtu.be/…"
+              maxlength="512"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <label class="row quality">Язык речи<select id="linkLang"></select></label>
+          <label class="row permission"
+            ><input id="linkAllowed" type="checkbox" required />Мне разрешено скачивать это
+            видео</label
+          >
+          <div class="row end">
+            <button class="filled" id="startLink" type="submit">
+              <i data-i="wave"></i>Расшифровать
+            </button>
+          </div>
+        </form>
+        <div role="status" id="linkStatus">
+          <strong id="linkStage"></strong>
+          <progress id="linkProgress" hidden aria-label="Импорт и распознавание"></progress>
+          <p id="linkDetail"></p>
+          <p id="linkError" role="alert"></p>
+        </div>
+        <div class="row end" id="linkActions" hidden>
+          <button id="stopLink" hidden>Отменить</button>
+          <button id="anotherLink" hidden>Другая ссылка</button>
+          <button id="openLinkJob" class="tonal" hidden>Открыть запись</button>
+        </div>
+      </section>
     </dialog>
     <dialog id="add" aria-labelledby="addTitle">
       <div class="row heading">
         <h2 id="addTitle">Добавить записи</h2>
         <button data-close class="icon" data-i="close" aria-label="Закрыть"></button>
       </div>
+      <button class="tonal" id="fromLink">
+        <i data-i="video"></i>Расшифровать по ссылке YouTube
+      </button>
       <label class="drop"
         ><i data-i="upload"></i><strong>Выберите файлы</strong>или перетащите их сюда<input
           type="file"

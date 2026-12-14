@@ -12,6 +12,10 @@ const states = {
   interrupted: "Прервано",
 };
 const errors = {
+  youtube_audio: "Не удалось получить подходящий звук. Проверьте доступность аудиодорожки.",
+  link_busy: "Сейчас загружается другая ссылка. Дождитесь завершения или отмените загрузку.",
+  link_missing: "Это задание уже недоступно. Откройте историю.",
+  state_conflict: "Состояние задания изменилось. Проверьте текущий этап.",
   youtube_link: "Вставьте ссылку youtube.com/watch?v=… или youtu.be/… без плейлиста.",
   youtube_network: "Не удалось связаться с YouTube. Проверьте интернет и повторите попытку.",
   youtube_access:
@@ -453,7 +457,7 @@ function renderVideo(job) {
     ? "MP4 готов"
     : running
       ? "Загрузка"
-      : "Скачать видео";
+      : "YouTube";
   show("videoStage", videoStages[job.state] || "");
   show(
     "videoHelp",
@@ -472,7 +476,7 @@ function renderVideo(job) {
   if (
     job.id === videoJob.id &&
     job.state !== videoJob.state &&
-    !$("videoDialog").open &&
+    (!$("videoDialog").open || $("videoPane").hidden) &&
     (ready || job.state === "failed")
   )
     notify(videoStages[job.state]);
@@ -498,10 +502,153 @@ async function videoRequest(path = "video", options) {
       videoTimeout = setTimeout(() => videoRequest(), retry ? 3000 : 850);
   }
 }
+function sourceMode(link) {
+  $("videoPane").hidden = link;
+  $("linkPane").hidden = !link;
+  $("linkMode").setAttribute("aria-pressed", String(link));
+  $("videoMode").setAttribute("aria-pressed", String(!link));
+  if (link) updateLink();
+  else videoRequest();
+}
+$("videoMode").onclick = () => sourceMode(false);
+$("linkMode").onclick = () => sourceMode(true);
 $("videos").onclick = () => {
+  sourceMode(
+    $("videos").classList.contains("importing") &&
+      $("videoWorking").hidden &&
+      $("saveVideo").hidden,
+  );
   $("videoDialog").showModal();
-  videoRequest();
 };
+$("fromLink").onclick = () => {
+  $("add").close();
+  sourceMode(true);
+  $("videoDialog").showModal();
+};
+$("linkLang").replaceChildren(...Array.from($("lang").options, (opt) => opt.cloneNode(true)));
+const linkStages = {
+  checking: "Проверяем ссылку и форматы",
+  downloading: "Загружаем аудиодорожку",
+  downloading_muxed: "Загружаем видео со звуком",
+  preparing_audio: "Подготавливаем звук",
+  registering: "Передаём звук в очередь",
+  cancelling: "Отменяем загрузку",
+};
+let linkJob = { state: "idle" },
+  linkSeq = 0,
+  linkTimer,
+  linkSending = false,
+  dismissed = null;
+function renderLink(job) {
+  const linked = !!job.job_id;
+  const active = job.state !== "idle" && !terminal.has(job.state);
+  const edit = job.id === dismissed || job.state === "idle" || (!active && !linked);
+  $("videos").classList.toggle("importing", active && !linked);
+  $("linkForm").hidden = !edit;
+  $("linkActions").hidden = edit;
+  $("stopLink").hidden = !active || job.duplicate === true;
+  $("stopLink").disabled = !!job.cancel || job.state === "cancelling";
+  $("anotherLink").hidden = $("openLinkJob").hidden = !linked;
+  $("linkProgress").hidden = !active || edit;
+  show(
+    "linkStage",
+    job.id === dismissed
+      ? ""
+      : job.cancel && active
+        ? "Отменяем задание"
+        : linkStages[job.state] || states[job.state] || "",
+  );
+  let detail = "";
+  if (!edit) {
+    if (linked) {
+      detail =
+        (job.duplicate
+          ? "Такая запись уже есть в истории. "
+          : job.audio_only
+            ? "Загружен только звук. "
+            : "Звук извлечён из видео. ") +
+        "YouTube · " +
+        job.video;
+    } else detail = "YouTube · " + job.video + " · Можно закрыть окно, оставив студию запущенной.";
+  }
+  show("linkDetail", detail);
+  show(
+    "linkError",
+    job.state === "failed" && job.id !== dismissed
+      ? errors[job.error] ||
+          "Не удалось обработать запись. Проверьте параметры и повторите попытку."
+      : "",
+  );
+  if (!linked && terminal.has(job.state) && !$("linkUrl").value && job.video) {
+    $("linkUrl").value = "https://youtu.be/" + job.video;
+    $("linkLang").value = job.lang;
+  }
+  if (job.id && job.id === linkJob.id && (!$("videoDialog").open || $("linkPane").hidden)) {
+    if (linked && !linkJob.job_id)
+      notify(job.duplicate ? "Запись уже в истории" : "Звук передан в очередь");
+    if (!linked && job.state === "failed" && linkJob.state !== "failed")
+      notify("Не удалось загрузить звук. Откройте YouTube.");
+  }
+  linkJob = job;
+  return active;
+}
+async function updateLink(path = "youtube", options) {
+  if (linkSending) return;
+  const seq = ++linkSeq;
+  clearTimeout(linkTimer);
+  linkSending = !!options;
+  $("startLink").disabled = linkSending;
+  let again = false;
+  try {
+    const job = await api(path, options);
+    if (seq !== linkSeq) return;
+    again = renderLink(job);
+  } catch (e) {
+    if (seq !== linkSeq) return;
+    show("linkError", e.message);
+    again =
+      !options ||
+      e.message === errors.link_busy ||
+      e.message === errors.state_conflict ||
+      e.message === errors.link_missing;
+  } finally {
+    if (seq === linkSeq) {
+      $("startLink").disabled = linkSending = false;
+      if (again) linkTimer = setTimeout(() => updateLink(), 950);
+    }
+  }
+}
+$("linkUrl").oninput = () => {
+  $("linkAllowed").checked = false;
+  show("linkError", "");
+};
+$("linkForm").onsubmit = (e) => {
+  e.preventDefault();
+  if (!linkSending)
+    updateLink("youtube", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: $("linkUrl").value.trim(),
+        lang: $("linkLang").value,
+        permitted: $("linkAllowed").checked,
+      }),
+    });
+};
+$("stopLink").onclick = () => updateLink("youtube/" + linkJob.id + "/cancel", { method: "POST" });
+$("anotherLink").onclick = () => {
+  dismissed = linkJob.id;
+  $("linkForm").reset();
+  renderLink(linkJob);
+  $("linkUrl").focus();
+};
+$("openLinkJob").onclick = () =>
+  safe(async () => {
+    const id = linkJob.job_id;
+    $("videoDialog").close();
+    await selectJob(id);
+    await refresh();
+  });
 $("videoForm").onsubmit = (e) => {
   e.preventDefault();
   if (videoPending) return;
@@ -1102,6 +1249,7 @@ async function poll() {
     if (!token) {
       token = (await api("session")).token;
       videoRequest();
+      updateLink();
       const s = await api("system");
       show("limits", "До " + s.upload_mib + " МиБ на файл. Файлы загружаются по очереди.");
     }
