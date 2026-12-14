@@ -18,6 +18,7 @@ from .config import ROOT, Language, settings
 from .downloads import Downloads
 from .export import MIME, export
 from .link_import import LinkImports
+from .preview import Previews
 from .service import ingest, remove_finished
 from .store import Store
 
@@ -52,11 +53,13 @@ def create_app(s=None, port=8765, expected_worker=None):
     async def lifespan(app):
         app.state.db = Store(s)
         try:
+            app.state.previews = Previews(app.state.db)
             app.state.downloads = Downloads(s)
             app.state.links = LinkImports(app.state.db)
             try:
                 yield
             finally:
+                app.state.previews.discard()
                 app.state.links.close()
                 app.state.downloads.close()
         finally:
@@ -64,7 +67,7 @@ def create_app(s=None, port=8765, expected_worker=None):
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.4.0",
+        version="1.5.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -248,6 +251,7 @@ def create_app(s=None, port=8765, expected_worker=None):
     def delete(id: str):
         row(id)
         remove_finished(db(), id)
+        app.state.previews.discard(id)
         return {"deleted": True}
 
     @app.post("/api/v1/jobs/{id}/cancel")
@@ -358,6 +362,18 @@ def create_app(s=None, port=8765, expected_worker=None):
             media_type=MIME["md"],
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    @app.post("/api/v1/jobs/{id}/preview")
+    async def prepare_preview(id: str, request: Request):
+        job = row(id)
+        if job["state"] != "completed":
+            raise HTTPException(409, "state_conflict")
+        return await app.state.previews.prepare(job, request)
+
+    @app.get("/api/v1/jobs/{id}/preview")
+    def preview(id: str):
+        row(id)
+        return app.state.previews.file(id)
 
     @app.get("/api/v1/jobs/{id}/media")
     def media(id: str):
