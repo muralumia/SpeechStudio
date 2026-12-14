@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('q5_0','q8_0','f16')][string]$Model='q5_0')
+param([ValidateSet('q5_0','q8_0','f16')][string]$Model='q5_0',[switch]$VideoOnly)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 Set-Location -LiteralPath $PSScriptRoot
@@ -16,14 +16,16 @@ function Fetch([string]$Uri,[string]$Target,[string]$Hash) {
         Move-Item -LiteralPath $partial -Destination $Target -Force
     } finally { if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial } }
 }
-foreach ($cmd in 'py','git','cmake','glslc','cl','curl.exe') {
+$commands=@('py','curl.exe')
+if (-not $VideoOnly) { $commands+=@('git','cmake','glslc','cl') }
+foreach ($cmd in $commands) {
     if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Missing $cmd. See README, Windows prerequisites and Developer PowerShell." }
 }
-if (-not $env:VULKAN_SDK) { throw 'Set up the Vulkan SDK and reopen Developer PowerShell.' }
+if (-not $VideoOnly -and -not $env:VULKAN_SDK) { throw 'Set up the Vulkan SDK and reopen Developer PowerShell.' }
 Run 'py' @('-3.12','-c','import sys;sys.exit(int(sys.maxsize < 2**32))')
 if (-not (Test-Path '.venv/Scripts/python.exe')) { Run 'py' @('-3.12','-m','venv','.venv') }
 $python=Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
-Run $python @('-m','pip','--disable-pip-version-check','install','--only-binary=:all:','--require-hashes','-r','requirements.lock')
+Run $python @('-m','pip','--disable-pip-version-check','install','--only-binary=:all:','--require-hashes','-r','requirements.lock','-r','requirements-video.lock')
 New-Item -ItemType Directory -Path 'tools','models' -Force | Out-Null
 $archive='tools/ffmpeg-9.1.zip'
 Fetch 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' $archive 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
@@ -38,6 +40,11 @@ try {
         Copy-Item -LiteralPath $found[0].FullName -Destination 'tools/ffmpeg/bin' -Force
     }
 } finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
+if ($VideoOnly) {
+    Run $python @('-m','studio','init')
+    Write-Host 'Video download tools installed. Run .\Start.ps1. Transcription requires the full installation.'
+    return
+}
 function Checkout([string]$Path,[string]$Uri,[string]$Tag,[string]$Commit) {
     if (-not (Test-Path "$Path/.git")) { Run 'git' @('clone','--branch',$Tag,'--depth','1',$Uri,$Path) }
     $rev=(& git -C $Path rev-parse HEAD)

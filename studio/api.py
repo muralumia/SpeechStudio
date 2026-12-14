@@ -13,9 +13,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
 from .config import ROOT, Language, settings
+from .downloads import Downloads
 from .export import MIME, export
 from .service import ingest, remove_finished
 from .store import Store
+
+
+class VideoRequest(BaseModel, extra="forbid"):
+    url: str = Field(min_length=1, max_length=512)
+    height: Literal[360, 720] = 720
+    permitted: Literal[True]
 
 
 class Edit(BaseModel):
@@ -31,13 +38,17 @@ def create_app(s=None, port=8765, expected_worker=None):
     async def lifespan(app):
         app.state.db = Store(s)
         try:
-            yield
+            app.state.downloads = Downloads(s)
+            try:
+                yield
+            finally:
+                app.state.downloads.close()
         finally:
             app.state.db.close()
 
     app = FastAPI(
         title="Расшифровка",
-        version="1.1.1",
+        version="1.2.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,
         redoc_url=None,
@@ -86,6 +97,16 @@ def create_app(s=None, port=8765, expected_worker=None):
                 request.headers.get("x-studio-token", "").encode(), token.encode()
             ):
                 return Response(status_code=403)
+            if request.method == "POST" and request.url.path.rstrip("/") == "/api/v1/video":
+                length = request.headers.get("content-length", "")
+                if (
+                    not length.isdecimal()
+                    or int(length) > 4096
+                    or "transfer-encoding" in request.headers
+                ):
+                    return Response(status_code=413)
+                if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                    return Response(status_code=415)
             if request.method == "PUT":
                 raw = request.headers.get("content-length", "")
                 if not raw.isdecimal() or int(raw) > 2_097_152 or "transfer-encoding" in request.headers:
@@ -133,6 +154,26 @@ def create_app(s=None, port=8765, expected_worker=None):
             "free_gib": round(shutil.disk_usage(s.data).free / 2**30, 1),
             "ram_available_gib": round(psutil.virtual_memory().available / 2**30, 1),
         }
+
+    @app.get("/api/v1/video")
+    def video_status():
+        return app.state.downloads.status()
+
+    @app.post("/api/v1/video", status_code=202)
+    def download_video(body: VideoRequest):
+        return app.state.downloads.start(body.url, body.height)
+
+    @app.post("/api/v1/video/{id}/cancel")
+    def cancel_video(id: str):
+        return app.state.downloads.remove(id, cancel=True)
+
+    @app.delete("/api/v1/video/{id}")
+    def clear_video(id: str):
+        return app.state.downloads.remove(id)
+
+    @app.get("/api/v1/video/{id}/file", response_class=FileResponse)
+    def video_file(id: str):
+        return app.state.downloads.file(id)
 
     @app.get("/api/v1/jobs")
     def jobs(
